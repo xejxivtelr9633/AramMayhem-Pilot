@@ -1,67 +1,67 @@
-# 海克斯大乱斗战术助手 · AramMayhem-Pilot
+# AramMayhem-Pilot · 海克斯大乱斗战术助手
 
-**[下载 Windows x64 正式版 EXE（约 90.5 MiB）](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/download/v0.5.1/AramMayhem-Pilot.exe)**　·　[版本说明与校验文件](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/tag/v0.5.1)
+Windows x64 本地桌面助手，面向国服常规海克斯大乱斗。选人阶段比较队内和备选英雄，局内按分段检索强化符文、评估阵容威胁并给出六格出装。界面使用简体中文。
 
-**v0.5.1** 面向国服常规海克斯大乱斗，内置 16.24 版数据。首次使用只需下载 `AramMayhem-Pilot.exe`。程序内置 Python、图标和离线推荐数据。GitHub 自动生成的 Source code 压缩包只有仓库说明。
+**[版本下载与 SHA-256](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases)** · [使用指南](docs/guide.md) · [构建与测试](docs/engineering.md) · [隐私](PRIVACY.md) · [第三方授权](THIRD_PARTY.md) · [Code signing policy](CODE_SIGNING.md)
 
-## v0.5.1 海克斯识别与选后复核
+## 下载与首次使用
 
-- **已选栏核对**。当本轮选项已确认、两枚小图标相似时，额外比较完整纹理和边缘。只有差异足够大且连续两帧稳定时才会记录。若与其他候选或已有强化完全同图，仍需手动确认。
-
-- **自动定位卡框**。按实际位置识别三张或四张卡片，适配宽屏和缩放。单张上缘被遮住时，会检查两侧边线。
-- **优先匹配图标**。图标相同、分数偏低、边框颜色与图案冲突或没有图标结果时，使用 Windows 自带简体中文 OCR 核对这张卡的标题。刷新后即使图标没变，卡名变化也会触发重新识别。
-- **升级保留配置**。先退出旧版，再运行新版 EXE。若原来已开启海克斯识别，升级后默认允许本地文字识别兜底，可单独关闭。自动记录仍需核对已选栏，不会根据推荐分猜测玩家选择。
-
-## 第一次使用
-
-1. 在游戏电脑上下载并核对文件。若已有旧版，请先关闭旧窗口，再双击新 EXE。首次启动会释放组件。设置保存在 `%LOCALAPPDATA%\AramMayhem-Pilot`，同一用户升级时会保留。
-2. 选人阶段查看我方和备选英雄的胜率。可切换全体、娱乐、中分和前 5% 四个分段。若选人读取受权限限制，对局数据仍会独立连接。
-3. 进入游戏后，窗口顶部的「小窗」可把三张或四张推荐、已选海克斯和下一件装备移到屏幕右上方。「展开」恢复原大小。可单独点击「置顶」并拖动标题栏，避开游戏图标。置顶状态会保留。若使用外部浏览器，无法控制桌面窗口的置顶与尺寸。
-4. 在「设置」中按需启用。首次安装时海克斯识别、自动记录、两项客户端操作和参谋均关闭。
-
-## 海克斯识别与自动记录
-
-把游戏设为**无边框**。在「设置 → 海克斯识别」选择游戏所在显示器，打开「识别海克斯选项」，保留「Windows 中文识别兜底」。如需自动填槽，再开启「自动记录已选海克斯」，点击「保存并应用」。
-
-- **卡片按从左到右的顺序显示**。推荐值满分 100，综合分段统计、样本量、英雄定位、装备和已选强化联动。另列持有胜率及样本。推荐分不能当作获胜概率。
-- **请在游戏中自行选择**。助手核对已选栏图标，连续确认后填入四个槽位并刷新出装。未校准时，会在候选消失后的 24 秒内检查左下区域。卡片消失不代表已选，也不会按最高分代选。切出游戏时暂停读取画面。
-- **有误可以纠正**。图标相似时展开核对，漏记时点击候选或输入拼音补记，例如输入 `zghs` 查找珠光护手。点已选槽位可移除，手动移除的强化本局不会再次自动填入。
-- **位置校准**。先检查显示器编号，避免窗口遮住卡名和图标。如果自动定位失败，可用完整三卡截图校准「三卡备用位置」。依次标记三个图标中心和中间图标右边缘。已选栏另标四个图标中心和首个图标右边缘。只保存位置和尺寸。
-- **本机历史** 保留最近 10 局已记录的英雄、强化和时间。可在同一设置页查看和清空。记录文件不含账号、密钥或截图。
-
-**系统识别不可用时**，设置页会提示原因，并保留图标识别和手动输入。请检查 Windows 的中文（简体）语言选项是否安装了 [OCR 语言包](https://learn.microsoft.com/zh-cn/windows/powertoys/text-extractor)。[微软支持说明](https://learn.microsoft.com/zh-cn/uwp/api/windows.media.ocr) 对桌面应用有包标识要求，单文件版会在本机尝试调用，无法保证所有系统提供该功能。助手不会自行安装语言包。
-
-## 客户端操作
-
-「设置 → 客户端」中的两个开关分别保存，即时生效。只在确认是 [海克斯大乱斗队列](https://static.developer.riotgames.com/docs/lol/queues.json) 时执行。
-
-| 开关 | 关闭时 | 开启时 |
-| --- | --- | --- |
-| 自动接受对局 | 只显示匹配状态 | 等待本人确认时提交一次接受请求。失败或超时不自动重试，离开电脑前请关闭 |
-| 点击备选英雄快速换人 | 点击备选行预览胜率差和强化 | 点击带「换用」的备选行直接请求换人，原英雄会回到备选席。发送前复核当前英雄和目标是否可用 |
-
-默认只读。除上述两项分别授权的本机客户端请求外，没有其他游戏写操作。局内接口始终只读。不注入进程、不读游戏内存、不改游戏文件、不模拟键鼠。识别全程在本机内存完成，不保存或上传画面。仅在游戏为前台窗口时采集卡片区域，开启自动记录才检查已选栏。
-
-## 参谋 API
-
-在「设置 → 参谋 API」填写兼容 OpenAI 的服务地址、模型和密钥。可直接点击「保存并应用」，无需先测试连接。若旧设置暂时无法读取，可点「重新读取设置」，或填全地址、模型和密钥后保存。测试只发送一句短文字。启用后会向指定服务发送精简的对局文字摘要，测试和模型调用均可能产生费用。密钥明文保存在本机配置目录的 `.env` 中，请勿分享。更换服务地址时须重新输入密钥。
-
-核心推荐离线运行。主动同步数据时会联网。缺少 WebView2 时可按提示在浏览器打开，保留主窗口。关闭助手主窗口会停止它启动的本地服务。
-
-## 文件核对与验证范围
-
-此版本未进行代码签名。在下载目录执行以下 PowerShell 命令核对 SHA-256。
+从 Releases 选择 v0.6.0 或更新的源码公开版，下载 `AramMayhem-Pilot.exe`。目前尚未签名。可以先在下载目录用 PowerShell 核对 SHA-256，无须运行程序。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\AramMayhem-Pilot.exe
 ```
 
-预期值为 `c7a58e1db1a4eb64d0ad3931fbff3f8820b93b5b17466ae39ed9ea1f48f230b6`。如果校验不一致，请勿运行。
+1. 对照该版本公布的摘要。若文件不匹配，请勿运行。旧版 v0.5.1 及更早的安装包包含第三方资料，不能按 MIT 重新分发这些资料。
+2. 运行单文件版时，先查看数据使用条件。确认有权使用后选择「是」，联网准备国服统计、中文静态字典和图标。选择「否」可以阅读授权说明，取消则退出。首次准备可能需要几分钟。后续核心推荐离线运行。
+3. 新版将数据保存在 `%LOCALAPPDATA%\AramMayhem-Pilot\data`。已有同结构且有权使用的本地数据时，可以在首次运行前把 `cache` 和 `assets` 放在该目录下。不要从其他人处接收可执行文件或私有配置。
+4. 对局时使用无边框模式。置顶和小窗可分别切换。海克斯识别、识别后记录、自动接受对局、手动点击快速换人及 AI 参谋均默认关闭，可在设置中分别启用。请先核实所在区服规则。
 
-本次通过 197 项离线测试。另用 11 张三卡截图离线回放，33 个标题均匹配，3 张非选卡对照画面均未弹出推荐。部分样本来自 [aram-augment-advisor 测试集](https://github.com/yimfeng6/aram-augment-advisor/tree/main/tests)。四卡使用合成场景验证。另用三种小图标、16 种尺寸和两种定位方式验证选后复核。没有启动本版助手或进行真实对局测试。样本有限，实战表现受语言包、遮挡、动效、显示器和界面缩放影响。
+## 核心功能
 
-## 来源与署名
+- 选人推荐支持全体、娱乐、中分和前 5% 分段。WeGame 权限不足时保留局内数据采集。
+- 四个强化槽位支持中文、编号、拼音和首字母检索。输入 `zghs` 可查找「珠光护手」。推荐值用于比较选项，不能直接当成胜率。
+- 可选的本机识别依次定位卡片、比对图标、用 Windows 简体中文 OCR 复核低置信度的卡名。可选的选后复核会读取已装备图标。遇到歧义保留人工确认。
+- 动态出装结合核心路线、已买装备、阵容和发育情况，每个调整都带原因。规则在 [config/rules_tags.json](config/rules_tags.json)。
+- 本地接口默认只读。仅在对应开关开启时，才可能向本机客户端发送就绪接受请求或由用户点击发起的备选英雄交换请求。局内数据始终只读。程序不注入、不读取游戏内存、不修改游戏文件、不模拟键鼠。
+- 可选参谋使用用户配置的兼容接口发送精简对局文本。API 密钥保存在本机明文 `.env`，请勿公开。
 
-国服统计及出装基线来自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data) 的 [data-v28 常规模式快照](https://github.com/czgreat/aramhex-data/blob/data-v28/patches/16.24/normal/meta.json)，适用 [CC BY-NC 4.0 署名—非商业性使用](https://creativecommons.org/licenses/by-nc/4.0/)。已进行筛选、标识归一、字典合并、拼音索引、平滑排序与规则推导。请保留署名、许可及修改说明，仅作非商业使用。
+## 从源码使用
 
-游戏静态数据与图标经 [CommunityDragon](https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/zh_cn/v1/) 获取。游戏名称、内容和图标的权利归 Riot Games 等相应权利人所有。本项目为独立工具，未经 Riot Games 或腾讯官方背书。Python、PyWinRT、WebView2、Tailwind CSS 等组件的许可与声明随程序附带。
+仅阅读、修改、测试发布边界和构建不需要任何游戏资源。以下为 Windows PowerShell 命令，使用 Python 3.11 或更新版本。
+
+```powershell
+git clone https://github.com/xejxivtelr9633/AramMayhem-Pilot.git
+Set-Location AramMayhem-Pilot
+python -m unittest tests.test_release
+python tools/build_windows.py
+```
+
+如需运行源码，创建虚拟环境。阅读[数据使用条件](THIRD_PARTY.md)和[隐私说明](PRIVACY.md)，确认有权按非商业条件使用资料后，再执行含 `--accept-data-terms` 的准备步骤。可附加 `--without-icons` 跳过图标，仅使用文字检索和规则推荐。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[vision,test]"
+.\.venv\Scripts\python.exe -m backend.prepare_data --accept-data-terms
+.\.venv\Scripts\python.exe -m backend.main --mock --open
+```
+
+去掉 `--mock` 使用本机客户端。默认监听 `http://127.0.0.1:8765/`。在面板点击「同步数据」会重新访问数据源和补齐图标。文件损坏时可用 `python -m backend.data_sync --check` 检查。请使用与数据准备相同的解释器和目录。
+
+## 开源范围与数据署名
+
+原创代码按 [MIT](LICENSE) 开放。统计来自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，在本机筛选、归一、合并并建立索引，仅供非商业使用。游戏静态资料来自 [CommunityDragon](https://www.communitydragon.org/)，权利归 Riot Games 等相应权利人所有。开源仓库及新版构建不分发统计快照、游戏图标、派生模板或游戏截图。详见[第三方声明](THIRD_PARTY.md)。
+
+本项目独立开发，未获 Riot Games 或腾讯官方背书。提供产品或使用可选客户端操作时须遵守适用的登记、审核和平台规则。
+
+AramMayhem-Pilot isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+
+## Code signing policy
+
+**当前发布物未签名。** 项目正在申请开源签名，基金会尚未签发本项目的签名。仅在获批且通过验签的发布物上适用以下说明。
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+[签名政策和批准人](CODE_SIGNING.md) · [Privacy policy](PRIVACY.md) · [公开构建记录](https://github.com/xejxivtelr9633/AramMayhem-Pilot/actions/workflows/windows.yml)
+
+欢迎通过 [Issues](https://github.com/xejxivtelr9633/AramMayhem-Pilot/issues) 提交脱敏的复现步骤。提交贡献前请阅读[贡献说明](CONTRIBUTING.md)。

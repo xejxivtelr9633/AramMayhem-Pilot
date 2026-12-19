@@ -1,0 +1,23 @@
+{
+  "host": "127.0.0.1",
+  "port": 8765,
+  "default_tier": "high",
+  "live_interval": 2,
+  "live_timeout": 1,
+  "lcu_interval": 2,
+  "lcu_lockfile": "",
+  "thresholds": {
+    "ad": 0.65,
+    "ap": 0.65,
+    "crit": 50,
+    "heal": 50,
+    "shield": 50,
+    "tank": 50
+  },
+  "enable_icon_matcher": false,
+  "windows_ocr_fallback": true,
+  "enable_auto_record": false,
+  "enable_auto_accept": false,
+  "enable_quick_swap": false,
+  "enable_ai": false
+}

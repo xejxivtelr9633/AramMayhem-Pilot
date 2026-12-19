@@ -1,0 +1,695 @@
+"""Offline render tests of isolated HTML components. No server or app entry point."""
+
+import base64
+import os
+from pathlib import Path
+
+import pytest
+
+from backend.paths import ROOT, WEB
+
+playwright = pytest.importorskip("playwright.async_api")
+
+
+def part(text, start, end):
+    return text[text.index(start) : text.index(end, text.index(start))]
+
+
+@pytest.fixture
+async def component():
+    edge = Path(os.environ.get("PROGRAMFILES(X86)", ".")) / "Microsoft/Edge/Application/msedge.exe"
+    if not edge.is_file():
+        pytest.skip("需要本地 Edge 渲染组件")
+    index = (WEB / "index.html").read_text("utf-8")
+    source = (WEB / "app.js").read_text("utf-8")
+    styles = "\n".join((WEB / f).read_text("utf-8") for f in ("tailwind.css", "dashboard.css"))
+    header = part(index, '<header class="topbar">', "</header>").replace('src="/web/mark.svg"', "")
+    settings = part(index, '<dialog class="panel modal settings-modal"', "</dialog>")
+    calibration = part(index, '<dialog class="panel modal" id="calibration"', "</dialog>")
+    augments = part(index, '<section class="panel augments">', '<div class="search-bar')
+    draft = part(index, '<section id="draft"', '<div id="ingame"')
+    mini = part(index, '<aside id="mini-strip"', "</aside>")
+    async with playwright.async_playwright() as pw:
+        browser = await pw.chromium.launch(channel="msedge", headless=True)
+        page = await browser.new_page(viewport={"width": 1024, "height": 768}, locale="zh-CN")
+        page.set_default_timeout(2500)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        await page.route("**/*", lambda route: route.abort())
+        await page.set_content(
+            '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+            f"<style>{styles}</style><body>{header}</header>{settings}</dialog>"
+            f"{calibration}</dialog>{mini}</aside>"
+            '<button id="open-settings"></button><button id="profile-folder" hidden></button>'
+            f'<main class="shell">{draft}<div id="sample-cards" hidden>{augments}</section></div></main></body></html>'
+        )
+        await page.add_script_tag(content=part(source, "const $ =", "function setNotice("))
+        await page.add_script_tag(content=part(source, "function art(", "async function jsonAPI("))
+        await page.add_script_tag(
+            content=part(source, "let benchPreview", "function paintThreats()")
+        )
+        await page.add_script_tag(
+            content=part(source, "function paintAugments()", "function showTip(")
+        )
+        await page.add_script_tag(
+            content="""
+            const sent = [], historyLog = [];
+            state = {tier:"high",mock:false,client_options:{auto_accept:false,quick_swap:false}};
+            function renderResults(){}
+            function toast(message){ historyLog.push(message); }
+            function accept(packet){ state = packet.state; }
+            async function jsonAPI(url, options={}) {
+              if (url === "/api/panel") return {token:"session-test"};
+              if (url === "/api/coach/settings" && !options.method) {
+                return {base_url:"https://example.invalid/v1",model:"test-model",has_key:true,enabled:false};
+              }
+              if (url === "/api/vision/settings" && !options.method)
+                return {enabled:false,auto_record:false,monitor:1,cards_calibrated:false,hud_calibrated:false};
+              if (url === "/api/vision/history") return [{date:"2026-12-18 11:20",hero:"金克丝",cards:["关键暴击"]}];
+              if (url.startsWith("/api/bench/") && !options.method) return {...state.draft.comparison, tier:"high"};
+              if (options.headers["X-Pilot-Token"] !== "session-test") throw Error("token");
+              sent.push([url,JSON.parse(options.body)]);
+              if (url.endsWith("/test")) return {ok:true,latency_ms:35};
+              if (url==="/api/client/settings") return {state:{...state,client_options:sent.at(-1)[1]}};
+              if (url==="/api/bench/swap") return {state:{...state,champion:{id:"157"}}};
+              if (url==="/api/vision/settings") return {state:{...state,vision:sent.at(-1)[1]}};
+              return {state:{...state, coach:{enabled:sent.at(-1)[1].enabled}}};
+            }
+            window.chrome = window.chrome || {};
+            window.chrome.webview = {
+              addEventListener(_,handler){this.listener=handler;},
+              postMessage(data){this.listener({data:data.replace("-status","-off")});}
+            };
+        """
+        )
+        await page.add_script_tag(
+            content=part(source, "if (window.chrome?.webview", "\nconnect();")
+        )
+        await page.add_script_tag(content=(WEB / "settings.js").read_text("utf-8"))
+        await page.add_script_tag(content=(WEB / "vision.js").read_text("utf-8"))
+        try:
+            yield page
+            assert not errors
+        finally:
+            await browser.close()
+
+
+async def test_isolated_pin_and_api(component):
+    page = component
+    assert await page.is_visible("#pin")
+    await page.evaluate("$('pin').onclick()")
+    assert await page.get_attribute("#pin", "aria-pressed") == "true"
+    assert await page.inner_text("#pin-label") == "已置顶"
+    await page.evaluate("$('pin').onclick()")
+    assert await page.get_attribute("#pin", "aria-pressed") == "false"
+    await page.evaluate("$('open-settings').onclick()")
+    assert await page.is_visible("#api-url") and await page.input_value("#api-key") == ""
+    assert "留空" in await page.get_attribute("#api-key", "placeholder")
+    await page.evaluate("$('test-coach').onclick()")
+    assert "35 毫秒" in await page.inner_text("#test-result")
+    assert await page.evaluate("sent[0][1].api_key === ''")
+    for width, height in [(1366, 768), (960, 640), (440, 520), (340, 440)]:
+        await page.set_viewport_size({"width": width, "height": height})
+        assert await page.evaluate("""() => {
+          const el = $('coach-settings');
+          const button = $('save-coach').getBoundingClientRect();
+          return button.bottom<=innerHeight && el.scrollWidth <= el.clientWidth && el.clientHeight <= innerHeight &&
+            document.documentElement.scrollWidth <= innerWidth;
+        }""")
+        if os.getenv("PILOT_COMPONENT_SHOTS") and width in (1366, 440):
+            await page.screenshot(path=ROOT / ".build" / f"api-{width}.png")
+        await page.evaluate("() => { $('api-key').scrollIntoView({block:'nearest'}); }")
+        assert await page.evaluate("""() => $('api-key').getBoundingClientRect().bottom <=
+          $('save-coach').parentNode.getBoundingClientRect().top""")
+        await page.evaluate("$('coach-settings').scrollTop=0")
+    await page.evaluate("document.documentElement.style.fontSize = '18px'")
+    await page.evaluate("$('test-coach').onclick()")
+    assert await page.evaluate("""() => {
+      const status = $('test-result').getBoundingClientRect();
+      return status.top > 0 && status.bottom <= $('save-coach').parentNode.getBoundingClientRect().top;
+    }""")
+    await page.evaluate("() => { $('clear-key').checked=true; $('clear-key').onchange() }")
+    assert await page.is_disabled("#ai-enabled") and await page.is_disabled("#test-coach")
+    await page.evaluate("""() => {
+      $('clear-key').checked=false; $('clear-key').onchange();
+      $('ai-enabled').checked=true; $('api-key').value="test-only-key";
+      return $('coach-config').onsubmit({preventDefault(){}});
+    }""")
+    assert await page.evaluate("sent.length===3 && sent[2][1].api_key==='test-only-key'")
+    assert await page.input_value("#api-key") == "" and not await page.is_visible("#coach-settings")
+
+
+async def test_api_reopen_before_previous_close_event(component):
+    """A close event is queued. It may arrive after the next showModal()."""
+    p = component
+    await p.evaluate("""async () => {
+        await $('settings').onclick();
+        const modal = $('coach-settings');
+        const closed = new Promise(resolve=>modal.addEventListener('close',resolve,{once:true}));
+        const original = jsonAPI;
+        jsonAPI = async (path, opts) => {
+          if (path==='/api/coach/settings') await closed;
+          return original(path,opts);
+        };
+        modal.close();
+        const opening=$('open-settings').onclick();
+        await closed;
+        await opening;
+    }""")
+    assert await p.is_visible("#coach-settings")
+    assert await p.is_enabled("#save-coach"), await p.inner_text("#test-result")
+    assert await p.input_value("#api-model") == "test-model"
+    assert await p.is_enabled("#api-url")
+
+
+async def test_api_read_is_not_a_barrier_to_local_save(component):
+    p = component
+    await p.evaluate("""() => {
+      const original=jsonAPI;
+      jsonAPI=(path,opts={})=>path==='/api/coach/settings' && !opts.method ?
+        new Promise(()=>{}) : original(path,opts);
+      $('settings').onclick();
+      document.querySelector('[data-page=api]').onclick();
+    }""")
+    assert await p.is_enabled("#api-url"), await p.inner_text("#test-result")
+    assert await p.is_enabled("#save-coach")
+    await p.evaluate("""async () => {
+      $('api-url').value='https://example.invalid/v1';
+      $('api-model').value='manual';
+      $('api-key').value='temp-only';
+      await $('coach-config').onsubmit({preventDefault(){}});
+    }""")
+    assert await p.evaluate(
+        "sent.length===1 && sent[0][0]==='/api/coach/settings' && sent[0][1].model==='manual'"
+    )
+    assert not await p.is_visible("#coach-settings")
+    assert await p.input_value("#api-key") == ""
+
+
+async def test_api_late_read_never_replaces_manual_provider_or_key(component):
+    page = component
+    await page.evaluate("""() => {
+      const original = jsonAPI;
+      window.requests=[];
+      jsonAPI = async (path,opts={})=>{
+        requests.push(path);
+        if (path==='/api/coach/settings' && !opts.method)
+          await new Promise(res=>window.releaseOld=res);
+        return original(path,opts);
+      };
+      $('settings').onclick();
+      document.querySelector('[data-page=api]').onclick();
+      for (const [name,value] of [['api-url','https://manual.invalid/v1'],['api-model','mine'],['api-key','new-test']]) {
+        $(name).value=value;
+        $(name).dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      document.querySelector('[data-page=client]').onclick();
+      document.querySelector('[data-page=api]').onclick();
+      releaseOld();
+    }""")
+    await page.wait_for_function("!$('clear-key-label').hidden")
+    assert await page.evaluate("requests") == ["/api/coach/settings"]
+    assert await page.input_value("#api-url") == "https://manual.invalid/v1"
+    assert await page.input_value("#api-model") == "mine"
+    assert await page.input_value("#api-key") == "new-test"
+    assert await page.is_enabled("#save-coach")
+
+
+async def test_api_timeout_retry_and_no_auto_resubmit(component):
+    page = component
+    await page.clock.install()
+    await page.evaluate("""() => {
+        window.reads = 0; window.writes=0;
+        const original=jsonAPI;
+        jsonAPI=(path,opts={})=>{
+            if (path==='/api/coach/settings') {
+              if ((!opts.method && ++reads===1) || (opts.method && ++writes===1))
+                return new Promise(()=>{});
+            }
+            return original(path,opts);
+        };
+        $('open-settings').onclick();
+    }""")
+    await page.clock.fast_forward(3200)
+    assert "超时" in await page.inner_text("#test-result")
+    assert await page.is_enabled("#retry-coach") and await page.is_enabled("#save-coach")
+    await page.evaluate("$('coach-config').onsubmit({preventDefault(){}})")
+    assert await page.evaluate("writes") == 0
+    await page.evaluate("$('retry-coach').onclick()")
+    assert await page.input_value("#api-model") == "test-model"
+    await page.evaluate("""() => {
+       $('api-key').value='safe-placeholder';
+       $('coach-config').requestSubmit();
+       $('coach-config').requestSubmit();
+    }""")
+    assert await page.is_disabled("#save-coach")
+    await page.clock.fast_forward(7000)
+    assert "未确认" in await page.inner_text("#test-result")
+    assert await page.evaluate("writes") == 1
+    assert await page.is_enabled("#save-coach")
+    assert await page.input_value("#api-key") == "safe-placeholder"
+    assert "safe-placeholder" not in await page.inner_text("#test-result")
+    await page.evaluate("$('coach-config').requestSubmit()")
+    assert await page.evaluate("writes") == 2
+    assert await page.is_hidden("#coach-settings")
+
+
+async def test_cancel_provider_test_and_save_immediately(component):
+    page = component
+    await page.evaluate("""async () => {
+       const original=jsonAPI;
+       window.canceled=0;
+       jsonAPI=(path,opts={})=>{
+         if (path==='/api/coach/test') {
+           opts.signal.addEventListener("abort",()=>canceled++);
+           return new Promise(()=>{});
+         }
+         return original(path,opts);
+       };
+       await $('open-settings').onclick();
+       $('test-coach').onclick();
+    }""")
+    await page.wait_for_function("$('test-coach').textContent==='取消测试'")
+    assert await page.is_enabled("#save-coach")
+    await page.evaluate("$('coach-config').onsubmit({preventDefault(){}})")
+    assert await page.evaluate(
+        "canceled === 1 && sent.length === 1 && sent[0][0]==='/api/coach/settings'"
+    )
+    assert await page.is_hidden("#coach-settings")
+
+
+async def test_vision_stuck_history_does_not_block_saving_or_reopening(component):
+    page = component
+    await page.evaluate("""() => {
+        const original=jsonAPI;
+        jsonAPI=(path,opts) => path==='/api/vision/history' ? new Promise(()=>{}) : original(path,opts);
+        $('vision-status').onclick();
+    }""")
+    await page.wait_for_function("!$('vision-fields').disabled")
+    await page.evaluate("""async () => {
+        const dialog=$('coach-settings');
+        const closed=new Promise(done=>dialog.addEventListener('close',done,{once:true}));
+        dialog.close();
+        $('vision-status').onclick();
+        await closed;
+    }""")
+    assert await page.is_enabled("#save-vision")
+    await page.evaluate("$('save-vision').onclick()")
+    assert await page.evaluate("sent.length === 1 && sent[0][0]==='/api/vision/settings'")
+    assert await page.is_hidden("#coach-settings")
+
+
+async def test_form_save_reopen_round_trip_in_memory(component, db, tmp_path):
+    """Real JSON reader and profile writes without starting the client or HTTP service."""
+    import httpx
+
+    from backend.main import create_app, load_settings
+    from backend.preferences import Preferences
+    from backend.runtime import Runtime, Services
+
+    page = component
+    origin = "http://127.0.0.1:8765"
+    settings = load_settings()
+    pilot = Runtime(settings, False, Services(db, settings))
+    profile = pilot.preferences = Preferences(tmp_path / "配置目录")
+    profile.settings.parent.mkdir(parents=True)
+    profile.settings.write_text('{"enable_auto_accept": true, "enable_quick_swap": true}', "utf8")
+    app = create_app(runtime=pilot)
+    app.state.pilot = pilot
+    calls = []
+    secret = "dummy-test-credential"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url=origin) as local:
+
+        async def send_local(path, method, headers, body):
+            # The component uses normal fetch headers and serializes the real form.
+            assert path == "/api/coach/settings"
+            calls.append(method)
+            if method == "POST":
+                headers["Origin"] = origin
+            response = await local.request(method, path, headers=headers, content=body)
+            assert secret not in response.text
+            assert response.status_code == 200
+            return [response.status_code, response.text]
+
+        await page.expose_function("sendLocal", send_local)
+        source = (WEB / "app.js").read_text("utf8")
+        await page.add_script_tag(
+            content=part(source, "async function jsonAPI(", "async function action(")
+        )
+        await page.evaluate("""() => {
+          window.fetch=async (path,opts)=>{
+            const [status,text]=await sendLocal(path,opts.method || "GET",opts.headers,opts.body || null);
+            return new Response(text,{status,headers:{"content-type":"application/json"}});
+          };
+          $('settings').onclick();
+          document.querySelector('[data-page=api]').onclick();
+        }""")
+        await page.wait_for_function("!!panelToken")
+        assert await page.is_enabled("#api-key") and await page.is_hidden("#clear-key-label")
+        await page.evaluate(
+            """password=>{
+           $('api-url').value='https://example.invalid/v1/chat/completions';
+           $('api-model').value='model-fixture';
+           $('api-key').value=password;
+           $('ai-enabled').checked=true;
+           $('coach-config').requestSubmit();
+        }""",
+            secret,
+        )
+        await page.wait_for_function("!$('coach-settings').open")
+        assert pilot.coach and pilot.coach.client.config.api_key == secret
+        assert await page.input_value("#api-key") == ""
+        assert profile.public(True)["has_key"]
+        await page.evaluate("$('open-settings').onclick()")
+        assert await page.input_value("#api-key") == ""
+        assert "留空" in await page.get_attribute("#api-key", "placeholder")
+        assert await page.input_value("#api-url") == "https://example.invalid/v1"
+        assert await page.input_value("#api-model") == "model-fixture"
+        assert await page.is_checked("#ai-enabled")
+        await page.evaluate("""() => {
+            $('api-model').value='updated';
+            $('coach-config').requestSubmit();
+        }""")
+        await page.wait_for_function("!$('coach-settings').open")
+        assert pilot.coach.client.config.model == "updated"
+        assert pilot.coach.client.config.api_key == secret
+        import json
+
+        written = json.loads(profile.settings.read_bytes())
+        assert (
+            written["enable_auto_accept"] and written["enable_quick_swap"] and written["enable_ai"]
+        )
+        assert calls == ["GET", "POST", "GET", "POST"]
+        assert not pilot.client and not pilot.screen
+    await pilot.close()
+
+
+async def test_isolated_bench_preview(component):
+    page = component
+    await page.evaluate("""() => {
+        let me={id:'222',name:'金克丝',title:'暴走萝莉',win_rate:.52,games:31000,me:true};
+        let other={id:'157',name:'亚索',title:'疾风剑豪',win_rate:.48,games:22000};
+        state.draft={team:[me],bench:[other],champion_id:me.id,
+          comparison:{best:other,other:me,lower:true,difference:.04,cards:[]}};
+        $('draft').hidden=false;
+        paintDraft();
+    }""")
+    assert await page.locator("#team-list button").count() == 0
+    assert await page.locator("#bench-list [data-bench='157']").count() == 1
+    await page.evaluate("previewHero('157')")
+    assert "比当前金克丝低 4.0" in await page.inner_text("#bench-compare")
+    assert await page.evaluate("state.draft.champion_id==='222' && sent.length===0")
+    await page.evaluate("() => {state.draft.bench=[];state.draft.comparison=null;paintDraft()}")
+    assert await page.is_hidden("#bench-compare") and await page.evaluate("benchPreview === null")
+
+
+async def test_isolated_client_switches_and_quick_action(component):
+    page = component
+    await page.evaluate("$('settings').onclick()")
+    assert await page.is_visible("#client-section")
+    assert not await page.is_checked("#auto-accept") and not await page.is_checked("#quick-swap")
+    await page.evaluate(
+        """() => { $('quick-swap').checked=true; return $('quick-swap').onchange(); }"""
+    )
+    assert await page.evaluate("sent[0][1].quick_swap && !sent[0][1].auto_accept")
+    assert "快速换人" in await page.inner_text("#client-badge")
+    await page.evaluate(
+        """() => { $('auto-accept').checked=true; return $('auto-accept').onchange(); }"""
+    )
+    assert "自动接受" in await page.inner_text("#client-badge")
+    if os.getenv("PILOT_COMPONENT_SHOTS"):
+        await page.screenshot(path=ROOT / ".build" / "client.png", animations="disabled")
+    await page.evaluate("""() => {
+        $('coach-settings').close();
+        state.draft={team:[],bench:[{id:'157',name:'亚索',title:'疾风剑豪',win_rate:.54,games:22000}],
+          champion_id:'222',ticket:'test-ticket-12345',comparison:null};
+        $('draft').hidden=false;
+        paintDraft();
+        return swapHero($('bench-list').querySelector('[data-swap]'));
+    }""")
+    assert await page.evaluate("sent[2][0]==='/api/bench/swap' && sent[2][1].champion_id===157")
+    assert await page.evaluate("historyLog.at(-1)==='已换为亚索'")
+
+
+async def test_isolated_vision_form_and_coordinates_never_send_pixels(component):
+    page = component
+    await page.evaluate("$('vision-status').onclick()")
+    await page.wait_for_function("!$('vision-fields').disabled")
+    assert await page.is_disabled("#record-on")
+    assert await page.is_disabled("#ocr-on")
+    assert await page.get_attribute("[data-page=vision]", "aria-pressed") == "true"
+    await page.evaluate("""() => {
+      $('vision-on').checked=true;
+      $('vision-on').onchange();
+      $('record-on').checked=true;
+    }""")
+    assert await page.is_enabled("#record-on")
+    assert await page.is_enabled("#ocr-on")
+    assert await page.is_checked("#ocr-on")
+    if os.getenv("PILOT_COMPONENT_SHOTS"):
+        await page.screenshot(path=ROOT / ".build" / "vision.png", animations="disabled")
+    # In-memory blank bitmap instead of any desktop screenshot or an OS file dialog.
+    await page.evaluate("""async () => {
+      const input = $('cal-file');
+      input.click=()=>{};
+      document.querySelector('[data-calibrate=cards]').onclick();
+      const sample=document.createElement('canvas');
+      sample.width=1920; sample.height=1080;
+      const blob = await new Promise(resolve=>sample.toBlob(resolve));
+      await input.onchange({target:{files:[blob]}});
+      const region=$('cal-image').getBoundingClientRect();
+      for(const x of [632,960,1288,1004]){
+        $('cal-image').onclick({clientX:region.left+region.width*x/1920,
+          clientY:region.top+region.height*436/1080});
+      }
+    }""")
+    assert await page.is_visible("#calibration") and await page.is_enabled("#cal-use")
+    await page.evaluate("$('cal-use').onclick()")
+    await page.wait_for_function("!$('calibration').open")
+    for w in (1200, 460, 340):
+        await page.set_viewport_size({"width": w, "height": 600})
+        assert await page.evaluate("""() => {
+          const el=$('coach-settings');
+          return el.scrollWidth<=el.clientWidth && $('save-vision').getBoundingClientRect().bottom<innerHeight;
+        }""")
+    await page.evaluate("$('save-vision').onclick()")
+    sent = await page.evaluate("sent[0]")
+    assert sent == [
+        "/api/vision/settings",
+        {
+            "enabled": True,
+            "auto_record": True,
+            "windows_ocr": True,
+            "monitor": 1,
+            "cards": {
+                "width": 1920,
+                "height": 1080,
+                "points": [[632, 436], [960, 436], [1288, 436], [1004, 436]],
+            },
+        },
+    ]
+
+
+async def test_offer_cards_show_scores_and_preserve_left_to_right(component):
+    page = component
+    await page.evaluate("""() => {
+      const sample=$('sample-cards');sample.hidden=false;
+      sample.style.cssText='max-width:750px;margin:25px auto';
+      const labels=['珠光护手','巨人杀手','秘术冲拳','灵巧','大力'];
+      byID=Object.fromEntries(labels.map((name,i)=>[String(i+1),{name,id:String(i+1),rarity:'Prismatic'}]));
+      const cards=labels.map((name,i)=>({id:String(i+1),value:75-i*5,best:!i,reason:'已选暴击联动 · 契合射手路线',
+        games:15670,win_rate:.529,tier:"high"}));
+      state.vision={auto_record:true};
+      state.selected=['5',null,null,null];
+      state.auto_ids=['5'];state.build={slots:[]};state.offers=[[cards[0]],[cards[1]],[cards[2],cards[3]]];
+      paintAugments();
+    }""")
+    assert await page.locator("#quick-mount button").count() == 4
+    assert await page.locator("#quick-mount .best strong").inner_text() == "75"
+    assert "优先推荐" in await page.locator("#quick-mount .best").inner_text()
+    assert "相似候选" in await page.locator("#quick-mount .collided").inner_text()
+    assert await page.locator("#slots .auto-tag").inner_text() == "自动"
+    for w in (1100, 480, 340):
+        await page.set_viewport_size({"width": w, "height": 768})
+        assert await page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.screenshot(path=ROOT / ".build" / f"offers-{w}.png")
+    await page.evaluate("""() => {
+        state.offers.push([state.offers[2].pop()]);
+        paintAugments();
+    }""")
+    assert await page.locator(".four-offers .quick-order small").all_text_contents() == [
+        "第 1 张",
+        "第 2 张",
+        "第 3 张",
+        "第 4 张",
+    ]
+    for w in (1280, 930, 480, 340):
+        await page.set_viewport_size({"width": w, "height": 740})
+        assert await page.evaluate("""document.documentElement.scrollWidth<=innerWidth &&
+           Array.from(document.querySelectorAll('.quick-list')).every(x=>x.scrollWidth<=x.clientWidth+1)""")
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.screenshot(path=ROOT / ".build" / f"four-offers-{w}.png")
+
+
+async def test_compact_preserves_pin_order_and_never_guesses_collision(component, db, fixture_json):
+    from backend.main import load_settings
+    from backend.paths import DATA
+    from backend.runtime import Runtime, Services
+
+    settings = load_settings()
+    settings.enable_icon_matcher = settings.enable_auto_record = True
+    services = Services(db, settings)
+    pilot = Runtime(settings, True, services)
+    pilot.receive_live(fixture_json("mock_live_allgamedata.json"))
+    pilot.receive_equipped(["3081"])
+    pilot.receive_cards([["1048"], ["1195"], ["1058"]])
+    snap = pilot.snapshot["state"]
+    page = component
+    ids = ["1048", "1195", "1058", "3081", "1071"]
+    cards = {k: db["augments"][k] for k in ids}
+
+    def png(table, key):
+        file = DATA / services.assets[table][key].lstrip("/")
+        return "data:image/png;base64," + base64.b64encode(file.read_bytes()).decode("ascii")
+
+    item = snap["build"]["next_item"]["id"]
+    icons = {"augments": {k: png("augments", k) for k in ids}, "items": {item: png("items", item)}}
+    await page.evaluate(
+        """([snap,dict,images]) => {
+      state=snap; byID=dict; assets=images;
+      document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+      $('pin').onclick();
+      $('mini').onclick();
+    }""",
+        [snap, cards, icons],
+    )
+    assert await page.get_attribute("#mini", "aria-pressed") == "true"
+    assert await page.inner_text("#mini-label") == "展开"
+    assert await page.inner_text("#pin-label") == "已置顶"
+    assert await page.locator("#mini-offers [data-lock]").count() == 3
+    assert await page.locator("#mini-offers b").all_text_contents() == [
+        cards[k]["name"] for k in ids[:3]
+    ]
+    assert await page.locator("#mini-picks b").inner_text() == cards["3081"]["name"]
+    assert snap["build"]["next_item"]["name"] in await page.locator("#mini-item").inner_text()
+    await page.wait_for_function(
+        "Array.from(document.querySelectorAll('#mini-strip img')).every(i=>i.naturalWidth)"
+    )
+    for w, h in [(380, 216), (379, 190), (310, 164)]:
+        await page.set_viewport_size({"width": w, "height": h})
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.screenshot(path=ROOT / ".build" / f"compact-{w}.png", animations="disabled")
+        assert await page.evaluate("""document.documentElement.scrollWidth<=innerWidth &&
+          $('mini-item').getBoundingClientRect().bottom<=innerHeight"""), (w, h)
+    await page.evaluate("""() => {
+      state.offers.push([{...state.offers[1][0],id:"1071"}]);
+      document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+    }""")
+    assert await page.locator("#mini-offers.four-offers [data-lock]").count() == 4
+    assert await page.locator("#mini-offers b").last.inner_text() == cards["1071"]["name"]
+    for w, h in [(380, 216), (368, 164), (310, 164)]:
+        await page.set_viewport_size({"width": w, "height": h})
+        assert await page.evaluate("""document.documentElement.scrollWidth<=innerWidth &&
+          $('mini-item').getBoundingClientRect().bottom<=innerHeight &&
+          Array.from($('mini-offers').children).every(x=>x.getBoundingClientRect().right<=innerWidth)""")
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.screenshot(
+                path=ROOT / ".build" / f"four-mini-{w}.png", animations="disabled"
+            )
+    await page.evaluate("""() => {
+      state.offers.pop();
+      state.offers[1].push({...state.offers[1][0],id:"1007"});
+      document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+    }""")
+    assert await page.locator("#mini-offers [data-lock]").count() == 2
+    assert await page.locator("#mini-offers [data-expand]").count() == 1
+    await page.evaluate(
+        """$('mini-offers').onclick({target:document.querySelector('[data-expand]')})"""
+    )
+    assert not await page.is_visible("#mini-strip")
+    assert await page.get_attribute("#pin", "aria-pressed") == "true"
+    await page.evaluate("""() => {
+      $('mini').onclick();
+      state.phase="POST_GAME";
+      document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+    }""")
+    assert await page.get_attribute("#mini", "aria-pressed") == "false"
+    assert await page.is_hidden("#mini")
+    assert await page.evaluate("sent.length") == 0
+    await pilot.close()
+
+
+async def test_small_window_displays_all_three_scores_for_colliding_icons(
+    component, db, fixture_json
+):
+    from backend.main import load_settings
+    from backend.paths import DATA
+    from backend.runtime import Runtime, Services
+
+    settings = load_settings()
+    settings.enable_icon_matcher = settings.enable_auto_record = True
+    svc = Services(db, settings)
+    pilot = Runtime(settings, True, svc)
+    live = fixture_json("mock_live_allgamedata.json")
+    live["allPlayers"][0].update(
+        championName="亚索", rawChampionName="game_character_displayname_Yasuo", items=[], level=7
+    )
+    pilot.receive_live(live)
+    pilot.receive_vision_status("active")
+    pilot.receive_equipped(["1077"])
+    pilot.receive_cards([["1116"], ["1071", "2103"], ["1063"]])
+    state = pilot.snapshot["state"]
+    rows = {k: db["augments"][k] for k in ("1116", "1071", "2103", "1063", "1077")}
+    item = state["build"]["next_item"]["id"]
+
+    def png(table, key):
+        file = DATA / svc.assets[table][key].lstrip("/")
+        return "data:image/png;base64," + base64.b64encode(file.read_bytes()).decode("ascii")
+
+    art = {"augments": {k: png("augments", k) for k in rows}, "items": {item: png("items", item)}}
+    page = component
+    await page.evaluate(
+        """([snapshot,dict,images])=>{
+        state=snapshot;byID=dict;assets=images;
+        document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+        $('pin').onclick();$('mini').onclick();
+    }""",
+        [state, rows, art],
+    )
+    assert await page.locator("#mini-offers [data-lock]").count() == 2
+    assert await page.locator("#mini-offers [data-expand]").count() == 1
+    for i, k in enumerate(["1116", "1071", "1063"]):
+        text = await page.locator("#mini-offers button").nth(i).inner_text()
+        assert rows[k]["name"] in text and str(state["offers"][i][0]["value"]) in text
+    assert "狙神飞星" in await page.locator("#mini-offers [data-expand]").inner_text()
+    assert await page.evaluate("sent.length") == 0
+    for w, h in [(380, 216), (368, 216), (310, 164)]:
+        await page.set_viewport_size({"width": w, "height": h})
+        assert await page.evaluate("""document.documentElement.scrollWidth<=innerWidth &&
+          $('mini-item').getBoundingClientRect().bottom<=innerHeight"""), (w, h)
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.screenshot(path=ROOT / ".build" / f"replay-{w}.png", animations="disabled")
+    await pilot.close()
+
+
+async def test_system_ocr_is_subordinate_and_reports_missing_language(component):
+    page = component
+    await page.evaluate("$('vision-status').onclick()")
+    await page.wait_for_function("!$('vision-fields').disabled")
+    await page.evaluate("""() => {
+        $('vision-on').checked=true;
+        $('vision-on').onchange();
+        state.vision={status:"active",ocr_status:"missing"};
+        document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+    }""")
+    assert "简体中文" in await page.inner_text("#ocr-status")
+    assert "仅图标" in await page.inner_text("#vision-status")
+    await page.evaluate("""() => {
+        $('ocr-on').checked=false;
+        $('ocr-on').onchange();
+    }""")
+    assert await page.inner_text("#ocr-status") == "仅匹配图标"
+    await page.evaluate("$('save-vision').onclick()")
+    sent = await page.evaluate("sent.at(-1)")
+    assert sent[1]["enabled"] and not sent[1]["windows_ocr"]

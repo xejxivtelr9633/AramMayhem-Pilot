@@ -1,0 +1,148 @@
+"""Find the dark inner faces of a single row of three or four Mayhem cards."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import combinations
+
+import cv2
+import numpy as np
+
+
+def offer_band(monitor: dict) -> dict:
+    """A single physical-pixel capture. Never stitch cards from different frames."""
+    height = monitor["height"]
+    width = min(round(height * 1.58), monitor["width"])
+    return {
+        "left": monitor["left"] + (monitor["width"] - width) // 2,
+        "top": monitor["top"] + round(0.075 * height),
+        "width": width,
+        "height": round(0.70 * height),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class Face:
+    """Measurements relative to the inner face, excluding the bright frame."""
+
+    x: float
+    top: float
+    height: float
+
+    def crops(self, band: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        h = self.height
+        # Icon texture is ~34% of the inner height. Include 15% padding either side.
+        side = round(0.437 * h)
+        left = round(self.x - side / 2)
+        top = round(self.top + 0.195 * h - side / 2)
+        icon = band[top : top + side, left : left + side]
+        # Isolate the name between the glyph and the smaller category badges.
+        name = band[
+            round(self.top + 0.434 * h) : round(self.top + 0.510 * h),
+            round(self.x - 0.27 * h) : round(self.x + 0.27 * h),
+        ]
+        return icon, name
+
+
+def _faces(gray: np.ndarray, scale: float, height: int) -> list[Face]:
+    # Inner contours survive glowing, pale, and multicoloured borders. Decorative
+    # corners, a champion portrait and the central glyph can all interrupt them.
+    dark = cv2.inRange(gray, 0, 58)
+    contours, _ = cv2.findContours(dark, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    choices = []
+    for contour in contours:
+        x, y, w, h = cv2.boundingRect(contour)
+        if not (0.28 * height < h < 0.61 * height and 1.54 < h / w < 1.91):
+            continue
+        if y < 0.04 * h or y + h >= gray.shape[0] or x <= 0 or x + w >= gray.shape[1]:
+            continue
+        # An illuminated glyph or glint can join the top border, carving a
+        # deep notch in the contour. Check the outline and actual fill separately.
+        if cv2.contourArea(cv2.convexHull(contour)) < 0.86 * h * w:
+            continue
+        trim = gray[max(0, y - round(0.085 * h)) : y, x : x + w]
+        if (
+            trim.mean(axis=1).max() < 107
+            or cv2.countNonZero(dark[y : y + h, x : x + w]) < 0.70 * h * w
+        ):
+            continue
+        choices.append(Face((x + w / 2) / scale, y / scale, h / scale))
+    return sorted(choices, key=lambda card: card.x)
+
+
+def _partly_visible(gray, scale, face):
+    """Verify both side rails and the dark fill if a top/bottom edge is hidden."""
+    x, y, h = face.x * scale, face.top * scale, face.height * scale
+    rows = gray[round(y + 0.33 * h) : round(y + 0.87 * h)]
+    if not len(rows):
+        return False
+    fill = rows[:, round(x - 0.24 * h) : round(x + 0.24 * h)]
+    if (fill < 70).mean() < 0.67:
+        return False
+    for sign in (-1, 1):
+        edge = x + sign * 0.31 * h
+        rail = rows[:, round(edge - 0.032 * h) : round(edge + 0.032 * h)]
+        if not rail.size or rail.mean(axis=0).max() < 81:
+            return False
+    return True
+
+
+def locate(band: np.ndarray, display_height: int) -> list[Face]:
+    """Only accept a geometrically consistent row. Positions scale with height."""
+    if not band.size or display_height < 240:
+        return []
+    scale = min(1.0, 480 / display_height)
+    small = cv2.resize(band, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
+    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
+    faces = _faces(gray, scale, round(display_height * scale))
+    if not 2 <= len(faces) <= 8:
+        return []
+    for count in (4, 3):
+        for visible in (count, count - 1):
+            for row in combinations(faces, visible):
+                h = sum(c.height for c in row) / visible
+                top = sum(c.top for c in row) / visible
+                if any(abs(c.height - h) > 0.05 * h or abs(c.top - top) > 0.035 * h for c in row):
+                    continue
+                for indices in combinations(range(count), visible):
+                    pitch = (row[-1].x - row[0].x) / (indices[-1] - indices[0])
+                    if not 0.66 * h < pitch < 0.87 * h:
+                        continue
+                    start = row[0].x - indices[0] * pitch
+                    end = start + (count - 1) * pitch
+                    if abs(start + end - band.shape[1]) > 0.34 * display_height:
+                        continue
+                    if start < 0.35 * h or end + 0.35 * h > band.shape[1]:
+                        continue
+                    found = dict(zip(indices, row, strict=True))
+                    if any(abs(c.x - start - i * pitch) > 0.04 * h for i, c in found.items()):
+                        continue
+                    if visible < count:
+                        missing = next(i for i in range(count) if i not in found)
+                        face = Face(start + missing * pitch, top, h)
+                        if not _partly_visible(gray, scale, face):
+                            continue
+                        found[missing] = face
+                    return [found[i] for i in range(count)]
+    return []
+
+
+def shard_row(band: np.ndarray, row: list[Face]) -> bool:
+    """The identical wide single badges under all three shards are an extra veto.
+
+    In particular, keep the icon-only fallback safe when Chinese is not installed.
+    Adjacent short augment badges have a gap between them.
+    """
+    for face in row:
+        x, y, h = face.x, face.top, face.height
+        tag = band[
+            round(y + 0.510 * h) : round(y + 0.539 * h),
+            round(x - 0.17 * h) : round(x + 0.17 * h),
+        ]
+        gray = cv2.cvtColor(tag, cv2.COLOR_BGR2GRAY) if tag.ndim == 3 else tag
+        bright = np.flatnonzero((gray > 90).mean(axis=0) > 0.20)
+        if not len(bright) or not 0.133 <= (bright[-1] - bright[0] + 1) / h <= 0.147:
+            return False
+        if np.diff(bright).max() > 0.010 * h:
+            return False
+    return True

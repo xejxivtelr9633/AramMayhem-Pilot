@@ -1,0 +1,23 @@
+{
+  "reference_height": 1080,
+  "centers": [
+    [
+      -367.5,
+      -230
+    ],
+    [
+      0,
+      -230
+    ],
+    [
+      367.5,
+      -230
+    ]
+  ],
+  "icon_size": 162,
+  "padding": 0.15,
+  "monitor": 1,
+  "calibrated": false,
+  "hud_centers": null,
+  "hud_size": null
+}

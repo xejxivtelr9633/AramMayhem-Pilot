@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>海克斯大乱斗 · 战术助手</title>
+  <link rel="icon" href="/web/mark.svg">
+  <link rel="stylesheet" href="/web/tailwind.css">
+  <link rel="stylesheet" href="/web/dashboard.css">
+  <script defer src="/web/app.js"></script>
+  <script defer src="/web/coach.js"></script>
+  <script defer src="/web/settings.js"></script>
+  <script defer src="/web/vision.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell flex flex-wrap items-center justify-between gap-3">
+      <div class="brand flex items-center gap-3">
+        <img src="/web/mark.svg" width="36" height="36" alt="">
+        <h1>海克斯大乱斗<span class="brand-extra">战术助手</span></h1>
+        <span id="version" class="version"></span>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 controls">
+        <div class="connection flex items-center gap-4" role="status">
+          <span id="lcu">客户端</span><span id="live">对局数据</span>
+        </div>
+        <button id="client-badge" type="button" aria-haspopup="dialog" hidden></button>
+        <label class="mock" id="mock-switch" hidden>
+          <select id="phase" aria-label="模拟场景">
+            <option value="IDLE">模拟 · 待机</option>
+            <option value="CHAMP_SELECT">模拟 · 选人</option>
+            <option value="IN_GAME">模拟 · 对局</option>
+            <option value="POST_GAME">模拟 · 结算</option>
+          </select>
+        </label>
+        <button id="sync" class="button flex items-center justify-center gap-2" type="button">
+          <span data-icon="sync"></span><span id="sync-text">同步数据</span>
+        </button>
+        <b id="mini-title"></b>
+        <button id="mini" class="button flex items-center justify-center gap-2" type="button"
+                aria-pressed="false" title="将推荐缩到屏幕右上角" hidden>
+          <span data-icon="compact"></span><span id="mini-label">小窗</span>
+        </button>
+        <button id="pin" class="button flex items-center justify-center gap-2" type="button"
+                aria-label="窗口置顶" aria-pressed="false" title="让助手显示在其他普通窗口上方" hidden>
+          <span data-icon="pin"></span><span id="pin-label">置顶</span>
+        </button>
+        <button id="settings" class="button flex items-center justify-center gap-2" type="button"
+                aria-haspopup="dialog" aria-controls="coach-settings">
+          <span data-icon="settings"></span>设置
+        </button>
+      </div>
+    </div>
+  </header>
+  <aside id="mini-strip" aria-label="小窗推荐">
+    <div id="mini-offers"></div>
+    <div id="mini-picks"></div>
+    <div id="mini-item"></div>
+  </aside>
+  <main class="shell">
+    <div id="banner" class="notice" role="status" hidden></div>
+    <div id="connection-note" class="notice" role="status" hidden>连接已中断，正在重连本地服务…</div>
+    <div id="sync-note" class="notice good" role="status" hidden></div>
+    <section class="context flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-4" id="who"><h2>正在连接本地服务…</h2></div>
+      <div class="flex items-center gap-4 right-context">
+        <div id="opponents" class="flex items-center"></div>
+        <div class="tier-box flex items-center gap-2">
+          <span class="caption">数据分段</span>
+          <div class="segments flex items-stretch" role="group" aria-label="数据分段" id="tiers">
+            <button data-tier="all">全体</button><button data-tier="casual">娱乐</button>
+            <button data-tier="mid">中分</button><button data-tier="high">前 5%</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="idle" class="panel empty flex flex-col items-center justify-center" hidden></section>
+    <section id="draft" class="draft grid gap-4" hidden>
+      <article class="panel">
+        <div class="flex items-center justify-between"><h2><span data-icon="group"></span>我方阵容</h2><span class="caption">按胜率排序</span></div>
+        <div id="team-list"></div>
+        <section id="bench-compare" aria-label="换人参考" hidden></section>
+      </article>
+      <article class="panel">
+        <div class="flex items-center justify-between gap-2">
+          <h2><span data-icon="swap"></span>备选英雄</h2>
+          <span class="caption" id="bench-hint">点击预览符文和胜率差</span>
+        </div>
+        <div id="bench-list"></div>
+      </article>
+    </section>
+    <div id="ingame" class="workspace grid items-start gap-4" hidden>
+      <section class="panel augments">
+        <div class="augment-title flex flex-wrap items-center justify-between gap-3">
+          <h2><span data-icon="hex"></span>强化符文<span id="picked" class="count">0 / 4</span></h2>
+          <div class="flex gap-2 items-center">
+            <span id="selection-hint" class="caption">点击符文锁定</span>
+            <button id="vision-status" type="button" aria-label="海克斯识别设置" aria-haspopup="dialog">海克斯识别</button>
+          </div>
+        </div>
+        <p class="settings-note" id="record-warning" hidden>本局记录未能写入本机，请检查配置目录权限。已选槽位仍可使用。</p>
+        <div class="grid grid-cols-4 gap-2.5" id="slots"></div>
+        <div id="quick-mount"></div>
+        <div class="search-bar flex items-center gap-3">
+          <label class="search-field flex flex-1 items-center gap-2 min-w-0">
+            <span data-icon="search"></span>
+            <input type="search" id="search" class="min-w-0 flex-1" placeholder="符文名、拼音或首字母" aria-label="搜索强化符文" autocomplete="off" maxlength="80" spellcheck="false">
+          </label>
+          <div id="rarities" class="rarities flex gap-1" role="group" aria-label="稀有度">
+            <button data-rarity="" aria-pressed="true">全部</button>
+            <button data-rarity="Silver">银色</button>
+            <button data-rarity="Gold">金色</button>
+            <button data-rarity="Prismatic">棱彩</button>
+          </div>
+        </div>
+        <div class="results-head flex items-center justify-between gap-2">
+          <h3 id="list-title">高胜率推荐</h3>
+          <span class="caption" id="list-caption">优先展示样本充足的符文</span>
+        </div>
+        <div id="results" class="cards grid grid-cols-3 gap-2.5"></div>
+        <section class="preview" id="preview" aria-live="polite" hidden></section>
+        <p id="no-results" class="text-center caption" hidden>没有匹配的符文，试试其他拼音或稀有度。</p>
+        <div id="card-info" role="tooltip" hidden></div>
+      </section>
+      <aside class="grid gap-4">
+        <section class="panel threats">
+          <div class="flex items-center justify-between">
+            <h2><span data-icon="pulse"></span>敌方威胁</h2>
+            <span class="caption">根据发育与装备估算</span>
+          </div>
+          <div id="threat-data"></div>
+        </section>
+        <section class="panel equipment">
+          <div class="flex items-center justify-between gap-2">
+            <h2><span data-icon="sword"></span>动态出装</h2><span id="synergy" class="caption"></span>
+          </div>
+          <ol id="build"></ol>
+        </section>
+      </aside>
+    </div>
+    <div id="coach-mount">
+      <details class="panel coach" id="coach">
+        <summary class="flex items-center gap-3">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+            <path d="m10 3 2.6 7 6.4 2-6.4 2.4L10 21l-2.5-6.6L1 12l6.5-2zM19 2v6m-3-3h6"/>
+          </svg>
+          <h2>AI 战术参谋</h2><span class="caption" id="coach-status">未开启</span>
+          <span id="agreement" hidden>共识推荐</span><span class="flex-1"></span>
+          <span data-icon="forward" class="chevron"></span>
+        </summary>
+        <div class="coach-body flex items-start justify-between gap-3 flex-wrap">
+          <div id="advice" aria-live="polite"></div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button id="ask" class="button" type="button" hidden>比较符文</button>
+            <button id="open-settings" class="button" type="button">参谋设置</button>
+          </div>
+        </div>
+      </details>
+    </div>
+  </main>
+  <dialog class="panel modal settings-modal" id="coach-settings" aria-labelledby="settings-title">
+    <div class="flex items-center justify-between">
+      <h2 id="settings-title"><span data-icon="settings"></span>助手设置</h2>
+      <button type="button" data-close aria-label="关闭设置" data-icon="cross"></button>
+    </div>
+    <div class="segments settings-tabs flex" role="group" aria-label="设置分类">
+      <button type="button" data-page="client" aria-pressed="true">客户端</button>
+      <button type="button" data-page="vision" aria-pressed="false">海克斯识别</button>
+      <button type="button" data-page="api" aria-pressed="false">参谋 API</button>
+    </div>
+    <section id="client-section" aria-label="客户端设置">
+      <p class="caption" id="client-mode">仅限海克斯大乱斗。首次使用时两个开关均关闭。</p>
+      <label class="setting-switch">
+        <span><b>自动接受对局</b><small>找到对局后自动确认一次。离开电脑前请关闭，避免接受后无法参战。</small></span>
+        <input type="checkbox" id="auto-accept" role="switch">
+      </label>
+      <label class="setting-switch">
+        <span><b>点击备选英雄快速换人</b><small>开启后点击备选行会直接换人，当前英雄将进入备选席。关闭时点击仅预览。</small></span>
+        <input type="checkbox" id="quick-swap" role="switch">
+      </label>
+      <p class="api-hint">开关即时生效。仅向本机客户端发送对应操作。无法确认模式或当前英雄时，请在客户端手动操作。</p>
+      <p class="settings-note" role="status" id="client-status"></p>
+    </section>
+    <section id="vision-section" aria-label="海克斯识别设置" hidden>
+      <fieldset id="vision-fields" disabled>
+        <label class="setting-switch">
+          <span><b>识别海克斯选项</b><small>无边框模式下，自动定位三张或四张卡片，按原顺序显示推荐分。</small></span>
+          <input type="checkbox" id="vision-on" role="switch">
+        </label>
+        <label class="setting-switch">
+          <span><b>Windows 中文识别兜底</b><small>图标相似、模糊或缺失时，仅读取卡名。画面仅在本机内存处理。</small>
+            <small id="ocr-status" role="status"></small></span>
+          <input type="checkbox" id="ocr-on" role="switch" aria-describedby="ocr-status">
+        </label>
+        <label class="setting-switch">
+          <span><b>自动记录已选海克斯</b><small>选择后核对游戏左下方的已选图标，确认后填入槽位并更新出装。图标不清时请手动确认。</small></span>
+          <input type="checkbox" id="record-on" role="switch">
+        </label>
+        <label class="monitor-control">游戏显示器编号
+          <input type="number" min="1" max="16" step="1" id="monitor-id" value="1">
+        </label>
+        <section class="calibration-box">
+          <h3>用截图校准 <small>可选</small></h3>
+          <p class="api-hint">请先核对显示器编号，避免遮住卡框和标题。自动定位失败时可用三卡截图校准备用位置。只保存坐标和尺寸。</p>
+          <div class="cal-row">
+            <div><b>三卡备用位置</b><small id="cards-profile"></small></div>
+            <button type="button" class="button" data-calibrate="cards">选择截图</button>
+            <button type="button" data-default="cards">恢复默认</button>
+          </div>
+          <div class="cal-row">
+            <div><b>四个已选图标</b><small id="hud-profile"></small></div>
+            <button type="button" class="button" data-calibrate="hud">选择截图</button>
+            <button type="button" data-default="hud">恢复默认</button>
+          </div>
+        </section>
+      </fieldset>
+      <input id="cal-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+      <details class="history">
+        <summary>最近 10 局的海克斯记录</summary>
+        <div id="recent-picks"></div>
+        <button id="clear-history" type="button" hidden>清空记录</button>
+      </details>
+      <p class="settings-note" id="vision-note" role="status"></p>
+      <button type="button" id="retry-vision" hidden>重新读取设置</button>
+      <div class="settings-actions">
+        <small id="vision-mode">仅本机处理，不上传画面</small>
+        <button id="save-vision" type="button" class="button primary" disabled>保存并应用</button>
+      </div>
+    </section>
+    <section id="api-section" aria-label="参谋 API 设置" hidden>
+      <form id="coach-config" autocomplete="off" novalidate>
+        <fieldset id="api-fields" disabled>
+          <label class="setting-switch">
+            <span><b>启用 AI 战术参谋</b><small>开启后向所选服务发送精简对局文字，可能产生费用。</small></span>
+            <input type="checkbox" id="ai-enabled" role="switch">
+          </label>
+          <label class="api-field" for="api-url">API 服务地址
+            <input type="url" id="api-url" placeholder="https://api.example.com/v1" maxlength="512" spellcheck="false" autocomplete="off">
+            <small>兼容 OpenAI 对话接口。支持基础地址或以 /chat/completions 结尾的完整地址。</small>
+          </label>
+          <label class="api-field" for="api-model">模型名称
+            <input type="text" id="api-model" maxlength="128" placeholder="填写服务商提供的模型标识" spellcheck="false" autocomplete="off">
+          </label>
+          <div class="api-field">
+            <div class="flex items-center justify-between">
+              <label for="api-key">API 密钥</label>
+              <label class="clear-key" id="clear-key-label" hidden><input type="checkbox" id="clear-key"> 清除已保存的密钥</label>
+            </div>
+            <input type="password" id="api-key" placeholder="填写密钥" autocomplete="new-password" spellcheck="false" maxlength="4096" aria-describedby="api-key-note">
+            <small id="api-key-note">密钥明文保存到本机 .env 文件，请勿分享。</small>
+          </div>
+          <label class="expand-setting"><input type="checkbox" id="auto-open"> 收到新建议时自动展开</label>
+          <div class="api-hint">测试仅发送一句测试文字。连接超时 3 秒，读取超时 8 秒。</div>
+        </fieldset>
+        <div id="test-result" role="status" aria-live="polite"></div>
+        <button type="button" id="retry-coach" hidden>重新读取设置</button>
+        <div class="settings-actions">
+          <button class="button" type="button" id="test-coach" disabled>测试连接与延迟</button>
+          <button class="button primary" type="submit" id="save-coach" disabled>保存并应用</button>
+        </div>
+      </form>
+    </section>
+  </dialog>
+  <dialog class="panel modal" id="calibration" aria-labelledby="cal-title">
+    <div class="flex items-center justify-between">
+      <h2 id="cal-title">定位图标</h2>
+      <button type="button" data-close aria-label="取消校准" data-icon="cross"></button>
+    </div>
+    <p id="cal-step" role="status"></p>
+    <div class="canvas-box">
+      <canvas id="cal-image" aria-label="完整截图，按步骤标记中心和边缘"></canvas>
+      <canvas id="cal-zoom" width="148" height="148" hidden></canvas>
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <button type="button" class="button" id="cal-undo">撤销上一点</button>
+      <button type="button" class="button primary" id="cal-use" disabled>使用这组坐标</button>
+    </div>
+  </dialog>
+  <dialog class="panel modal" id="compare" aria-labelledby="compare-title">
+    <div class="flex items-center justify-between">
+      <h2 id="compare-title">比较强化符文</h2><button data-close aria-label="关闭对比" data-icon="cross"></button>
+    </div>
+    <p class="caption">选择两到四个候选符文，参谋只提供建议，需手动锁定。</p>
+    <div class="grid gap-3" id="choices"></div>
+    <datalist id="options"></datalist>
+    <button id="tiebreak" class="button primary" type="button">请求战术建议</button>
+  </dialog>
+  <footer class="shell flex flex-wrap justify-between gap-2">
+    <span>统计由 <a href="https://github.com/czgreat/aramhex-data" target="_blank" rel="noopener noreferrer">czgreat/aramhex-data</a> 提供，已筛选、归一并合并 · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">署名－非商业性使用 4.0</a> · <a href="https://www.communitydragon.org/" target="_blank" rel="noopener noreferrer">CommunityDragon</a></span>
+    <button type="button" id="profile-folder" hidden>打开配置目录</button>
+    <span id="freshness"></span>
+    <span class="legal">本项目独立开发，未经拳头游戏或腾讯认可，不代表其观点。相关游戏内容与商标归各权利人所有。<a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/THIRD_PARTY.md" target="_blank" rel="noopener noreferrer">授权说明</a> · <a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">隐私说明</a></span>
+  </footer>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

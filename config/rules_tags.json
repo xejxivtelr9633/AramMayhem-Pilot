@@ -1,0 +1,185 @@
+{
+  "champion_roles": {
+    "marksman": ["Akshan","Aphelios","Ashe","Caitlyn","Corki","Draven","Ezreal","Graves","Jhin","Jinx","Kaisa","Kalista","Kindred","KogMaw","Lucian","MissFortune","Nilah","Quinn","Samira","Sivir","Smolder","Tristana","Twitch","Varus","Vayne","Xayah","Yunara","Zeri"],
+    "mage": ["Ahri","Akali","Anivia","Annie","AurelionSol","Aurora","Azir","Bard","Brand","Cassiopeia","Diana","Ekko","Elise","Evelynn","FiddleSticks","Fizz","Gragas","Gwen","Heimerdinger","Hwei","Karthus","Kassadin","Kayle","Kennen","Leblanc","Lillia","Lissandra","Locke","Lux","Malzahar","Mel","Mordekaiser","Morgana","Neeko","Nidalee","Orianna","Rumble","Ryze","Seraphine","Shaco","Shyvana","Singed","Swain","Sylas","Syndra","Taliyah","Teemo","TwistedFate","Veigar","Velkoz","Vex","Viktor","Vladimir","Xerath","Ziggs","Zilean","Zoe","Zyra"],
+    "assassin_ad": ["Kayn","Khazix","Naafiri","Nocturne","Pyke","Qiyana","Rengar","Talon","Zed"],
+    "fighter": ["Aatrox","Ambessa","Belveth","Briar","Camille","Darius","Fiora","Gangplank","Garen","Gnar","Hecarim","Illaoi","Irelia","JarvanIV","Jax","Jayce","Katarina","Kled","LeeSin","MasterYi","MonkeyKing","Nasus","Olaf","Pantheon","RekSai","Renekton","Riven","Sett","Trundle","Tryndamere","Udyr","Urgot","Vi","Viego","Volibear","Warwick","XinZhao","Yasuo","Yone","Yorick","Zaahen"],
+    "tank": ["Alistar","Amumu","Blitzcrank","Braum","Chogath","DrMundo","Galio","KSante","Leona","Malphite","Maokai","Nautilus","Nunu","Ornn","Poppy","Rakan","Rammus","Rell","Sejuani","Shen","Sion","Skarner","TahmKench","Taric","Thresh","Zac"],
+    "enchanter": ["Ivern","Janna","Karma","Lulu","Milio","Nami","Renata","Senna","Sona","Soraka","Yuumi"]
+  },
+  "high_heal": ["Aatrox","Briar","DrMundo","Fiora","Gwen","Irelia","Illaoi","Kayn","Milio","Nami","Nasus","Nidalee","Nunu","Olaf","Rakan","Renekton","Senna","Seraphine","Sona","Soraka","Swain","Sylas","Taric","Trundle","Udyr","Vladimir","Warwick","XinZhao","Yuumi","Zac","Zaahen"],
+  "high_shield": ["Diana","Ivern","Janna","JarvanIV","Karma","LeeSin","Lulu","Lux","Milio","Mordekaiser","Morgana","Orianna","Rakan","Renata","Riven","Seraphine","Sett","Shen","Sion","Sona","TahmKench","Taric","Thresh","Udyr","Vi","Yuumi"],
+  "ad_priors": {
+    "marksman": 0.89,
+    "mage": 0.12,
+    "assassin_ad": 0.91,
+    "fighter": 0.79,
+    "tank": 0.34,
+    "enchanter": 0.18
+  },
+  "ad_overrides": {
+    "Poppy": 0.8,
+    "KSante": 0.8,
+    "Shen": 0.48,
+    "Sion": 0.74,
+    "DrMundo": 0.6,
+    "Maokai": 0.15,
+    "Malphite": 0.18,
+    "Ornn": 0.3,
+    "Senna": 0.86,
+    "Kaisa": 0.58,
+    "KogMaw": 0.48,
+    "Varus": 0.68,
+    "Katarina": 0.32,
+    "Udyr": 0.5,
+    "Volibear": 0.47,
+    "Warwick": 0.43,
+    "Jax": 0.65,
+    "Shyvana": 0.48,
+    "Kayle": 0.4,
+    "Ashe": 0.8,
+    "MissFortune": 0.79,
+    "Yone": 0.72,
+    "Ezreal": 0.78,
+    "Smolder": 0.7,
+    "Twitch": 0.76,
+    "Skarner": 0.62,
+    "Shaco": 0.45
+  },
+  "item_overrides": {
+    "ad": ["3031","3032","3033","3036","3071","3072","3153","6676","6695","3053","3046","3085","6675","126697"],
+    "ap": ["3089","3115","3135","3157","4645","6653","6655","123430","2503","2510"],
+    "crit": ["3031","3032","3033","3036","3039","3046","3085","3508","6676","6673","123430"],
+    "heal": ["2502","2517","3065","3072","3074","3107","3146","3153","3504","6610","6616","6617","6620","6621","124011"],
+    "shield": ["2504","2525","2526","3040","3053","3119","3121","3156","3190","3504","6616","6617","6621","6673","6692","123430"],
+    "tank": ["2502","2504","3065","3068","3075","3083","3084","3110","3119","3143","3742","4401","6662","6665","8020"]
+  },
+  "item_aliases": {
+    "2530": "2526",
+    "3040": "3003",
+    "3042": "3004",
+    "3121": "3119"
+  },
+  "exclusive_groups": [
+    ["3033","3036","3071","3302","6694"],
+    ["3135","3137","3302","8010"],
+    ["3053","3156","6673"],
+    ["3142","4004"],
+    ["3074","3748","6631","6698"],
+    ["3068","6664"]
+  ],
+  "no_boots": ["Cassiopeia"],
+  "role_items": {
+    "marksman": ["3032","3031","3036","3072","3046","6676","3085","3094","3095","3508","6672","6673","6675","3153","3124","3302","3033","3156","3091","6695","3139","3143","6333","3004","3078","3087","2512","2517","3814","6694","6696","126697"],
+    "mage": ["6655","4645","3089","3135","3157","3102","6653","2503","3116","3118","3100","4628","4629","4646","3152","3165","3137","3003","6657","4633","123430","3115","2510","2522","3146","8010","2523"],
+    "assassin_ad": ["126697","6696","6694","6333","3814","2517","3142","6695","6698","6699","3156","6609","3033","3071","3036","6676","3031","6692","3004","3179","3143","3074","3139","3153"],
+    "fighter": ["3078","6333","3053","3071","2517","6610","3153","6692","3161","3065","3156","2504","4401","3143","3110","3075","6609","6695","3074","3748","3181","6631","2501","3084","3083","3031","3032","3033","3036","6676","3091","6673","3046","3508","3072","6672","3073","3302","3124","126697","6696","3039"],
+    "tank": ["3084","2502","6665","3083","3065","3143","3110","2504","4401","3075","6662","6664","3068","8020","3190","3109","3119","3742","3050","2501","3039"],
+    "enchanter": ["6617","2526","6616","3504","6621","3107","3222","3190","2065","4005","3165","3110","3102","3157","6620","124011","3109","123430","3116","6653"]
+  },
+  "boots": {
+    "marksman": "3006",
+    "mage": "3020",
+    "assassin_ad": "3158",
+    "fighter": "3047",
+    "tank": "3111",
+    "enchanter": "3158"
+  },
+  "counter_pools": {
+    "heal": {
+      "marksman": ["3033"],
+      "mage": ["3165"],
+      "assassin_ad": ["6609","3033"],
+      "fighter": ["6609","3075"],
+      "tank": ["3075"],
+      "enchanter": ["3165"]
+    },
+    "crit": {
+      "marksman": ["3143"],
+      "mage": ["3157"],
+      "assassin_ad": ["3143","6333"],
+      "fighter": ["3143","3110"],
+      "tank": ["3143","3110"],
+      "enchanter": ["3110","3157"]
+    },
+    "shield": {
+      "marksman": ["6695"],
+      "assassin_ad": ["6695"],
+      "fighter": ["6695"],
+      "mage": ["4645"]
+    },
+    "tank": {
+      "marksman": ["3036","3153","3302"],
+      "mage": ["6653","3135"],
+      "assassin_ad": ["6694","3071","3036"],
+      "fighter": ["3071","3153"],
+      "tank": ["8020"],
+      "enchanter": ["6653"]
+    },
+    "ad": {
+      "marksman": ["6673","6333"],
+      "mage": ["3157"],
+      "assassin_ad": ["6333","3143"],
+      "fighter": ["6333","3110"],
+      "tank": ["3110","3143"],
+      "enchanter": ["3110","3157"]
+    },
+    "ap": {
+      "marksman": ["3156","3091","3139"],
+      "mage": ["3102"],
+      "assassin_ad": ["3156","3139"],
+      "fighter": ["3156","3065","4401"],
+      "tank": ["2504","4401","3065"],
+      "enchanter": ["3190","3102"]
+    }
+  },
+  "synergy_tags": {
+    "crit": ["1047","1048","1077","1080","1092","1118","1328","1336","2055","3018","3086","3123","1320"],
+    "on_hit": ["1022","1029","1051","1058","1074","1079","1081","1087","1129","1136","1225","2010","2054","2009"],
+    "ap_burst": ["1045","1097","1133","1156","1205","1390","2018","2104","3150"],
+    "tank_hp": ["1007","1013","1018","1041","1057","1063","1080","1152","1181","1319","1353","1401","1413","3049"],
+    "ability_haste": ["1030","1068","1088","1103","1150","1151","1388","2087","2100","3055","3118"],
+    "heal_shield": ["1015","1037","1067","1076","1095","1118","1141","1314","1324","2004","2043","2144","1379"],
+    "destiny": ["3081"]
+  },
+  "synergy_items": {
+    "crit": ["3031","123430","3039","3032"],
+    "on_hit": ["3153","3115","3124","6672","124011"],
+    "ap_burst": ["3089","4645","4646"],
+    "tank_hp": ["3084","3083","2501","6665"],
+    "ability_haste": ["4629","3161","6696","6675","3110","6617"],
+    "heal_shield": ["6617","6621","3065","3072","4633","2517"]
+  },
+  "augment_core": {
+    "1152": ["3084"],
+    "1156": ["3089","3157"],
+    "1318": ["3157"],
+    "1319": ["3068"],
+    "1320": ["6676"],
+    "1336": ["3031"],
+    "1379": ["124011"],
+    "2140": ["3074"],
+    "2141": ["3748"],
+    "2143": ["6610"],
+    "2157": ["6333"],
+    "3150": ["4646"]
+  },
+  "strong_tags": ["crit","on_hit","tank_hp"],
+  "route_roles": {
+    "MissFortune": "mage",
+    "Ashe": "mage",
+    "Udyr": "mage",
+    "KogMaw": "mage",
+    "Warwick": "mage",
+    "Nunu": "mage",
+    "Maokai": "mage",
+    "Diana": "tank",
+    "Swain": "tank"
+  },
+  "champion_items": {
+    "Warwick": ["3153","2517"],
+    "Maokai": ["6665"],
+    "KogMaw": ["3153"],
+    "Ashe": ["3153"]
+  }
+}

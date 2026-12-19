@@ -1,0 +1,133 @@
+"""Release-boundary tests use only the Python standard library, no app process."""
+
+import json
+import re
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tools import package_windows as package
+from tools import windows_host
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.root = package.ROOT
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.temp = Path(tmp.name)
+
+    def test_reviewed_sources_and_terms(self):
+        package.check_defaults(self.root)
+        names = {f.relative_to(self.root).as_posix() for f in package.project_files()}
+        required = {
+            "LICENSE",
+            "THIRD_PARTY.md",
+            "PRIVACY.md",
+            "CODE_SIGNING.md",
+            "web/TAILWIND-LICENSE.txt",
+            "tools/windows/DataSetup.cs",
+            "tools/source-files.txt",
+            "backend/prepare_data.py",
+            ".env.example",
+            ".github/workflows/windows.yml",
+        }
+        self.assertLessEqual(required, names)
+        for directory, extensions in [
+            ("backend", {".py"}),
+            ("tools", {".py", ".cs", ".manifest", ".txt"}),
+            ("web", {".html", ".css", ".js", ".svg", ".txt"}),
+            ("tests", {".py", ".json"}),
+            ("docs", {".md"}),
+        ]:
+            for source in (self.root / directory).rglob("*"):
+                if source.is_file() and source.suffix in extensions:
+                    self.assertIn(source.relative_to(self.root).as_posix(), names)
+        for name in names:
+            self.assertFalse(name.lower().startswith(("data/", "dist/", "records/", ".build/")))
+        self.assertEqual(
+            {n for n in names if n.startswith("config/")},
+            {"config/roi_profile.json", "config/rules_tags.json", "config/settings.json"},
+        )
+        for file in ("README.md", "CODE_SIGNING.md"):
+            text = (self.root / file).read_text("utf-8")
+            for label in ("Code signing policy", "PRIVACY.md", "未签名", "SignPath Foundation"):
+                self.assertIn(label, text)
+        self.assertIn("CC BY-NC 4.0", (self.root / "THIRD_PARTY.md").read_text("utf-8"))
+
+    def test_no_wildcard_and_no_path_escape(self):
+        (self.temp / "tools").mkdir()
+        manifest = self.temp / "tools/source-files.txt"
+        for bad in (
+            ".env",
+            "config/.env.test",
+            "docs/game.png",
+            "data/app.json",
+            "records/augments.json",
+            "temp.npz",
+            "local.pfx",
+            "token.key",
+            ".build/a.py",
+        ):
+            path = self.temp / bad
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("never publish")
+            manifest.write_text(bad)
+            with self.subTest(name=bad), self.assertRaises(ValueError):
+                list(package.project_files(self.temp))
+        for bad in ("../README.md", "web/../README.md", "README.md\nREADME.md"):
+            manifest.write_text(bad)
+            with self.assertRaises(ValueError):
+                list(package.project_files(self.temp))
+        manifest.write_text("tools/source-files.txt\n")
+        self.assertEqual(list(package.project_files(self.temp)), [manifest])
+
+    def test_reject_personal_settings(self):
+        shutil.copytree(self.root / "config", self.temp / "config")
+        env = self.temp / ".env.example"
+        env.write_text("OPENAI_API_KEY=example-not-empty\n")
+        with self.assertRaises(ValueError):
+            package.check_defaults(self.temp)
+        env.write_text("OPENAI_API_KEY=\n")
+        for file, key, value in [
+            ("settings", "enable_ai", True),
+            ("settings", "lcu_lockfile", "private"),
+            ("settings", "api_key", "must-never-leak"),
+            ("roi_profile", "calibrated", True),
+        ]:
+            target = self.temp / "config" / (file + ".json")
+            original = target.read_bytes()
+            target.write_text(json.dumps({**json.loads(original), key: value}))
+            with self.assertRaises(ValueError):
+                package.check_defaults(self.temp)
+            target.write_bytes(original)
+
+    def test_source_archive_without_cache(self):
+        with patch.object(package, "DIST", self.temp):
+            package.package(None)
+            from tools.verify_release import verify_zip
+
+            verify_zip(next(self.temp.glob("*.zip")), True)
+
+    def test_build_inputs(self):
+        requirements = (self.root / "tools/windows-requirements.txt").read_text("utf-8")
+        wheels = [s for s in requirements.splitlines() if s and not s.startswith("#")]
+        self.assertGreater(len(wheels), 25)
+        for row in wheels:
+            self.assertRegex(row, r"^[\w.-]+==[\w.!+-]+ --hash=sha256:[a-f0-9]{64}$")
+        self.assertIn("LICENSE.txt", windows_host.FILES)
+        self.assertIn("NOTICE.txt", windows_host.FILES)
+        workflow = (self.root / ".github/workflows/windows.yml").read_text("utf-8")
+        actions = re.findall(r"uses: (\S+)", workflow)
+        self.assertGreaterEqual(len(actions), 2)
+        for action in actions:
+            self.assertRegex(action, r"^actions/[\w-]+@[a-f0-9]{40}$")
+        self.assertIn("contents: read", workflow)
+        self.assertNotIn("secrets.", workflow)
+        self.assertNotIn("backend.main", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

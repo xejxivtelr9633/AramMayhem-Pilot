@@ -1,0 +1,43 @@
+name: Windows x64 · manual build
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Check source boundaries
+        run: python -m unittest tests.test_release
+      - name: Compile and verify without launching
+        run: python tools/build_windows.py
+      - name: Select public checksums
+        shell: pwsh
+        run: |
+          $lines = Get-Content -LiteralPath dist/SHA256SUMS.txt |
+            Where-Object { $_ -match '  AramMayhem-Pilot(\.exe|-[0-9.]+-source\.zip)$' }
+          if ($lines.Count -ne 2) { throw "Expected exactly two public artifacts" }
+          $lines | Set-Content -LiteralPath dist/SHA256SUMS.txt -Encoding ascii
+      - name: Upload unsigned files for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: AramMayhem-Pilot-Windows-x64
+          path: |
+            dist/AramMayhem-Pilot.exe
+            dist/SHA256SUMS.txt
+            dist/AramMayhem-Pilot-*-source.zip
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error

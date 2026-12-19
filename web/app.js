@@ -1,0 +1,578 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const paths = {
+  compact: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="7" width="6" height="5" rx=".5" fill="currentColor"/>',
+  pin: '<path d="m15 3 6 6-2 2-1-1-5 5 1 3-1 1-8-8 1-1 3 1 5-5-1-1zM9 15l-6 6"/>',
+  settings: '<circle cx="12" cy="12" r="3.25"/><path d="m10 3 4 0 .6 2.2 2.1 1.2 2.2-.6 2 3.5-1.6 1.6v2.2l1.6 1.6-2 3.5-2.2-.6-2.1 1.2L14 21h-4l-.6-2.2-2.1-1.2-2.2.6-2-3.5 1.6-1.6v-2.2L3.1 9.3l2-3.5 2.2.6 2.1-1.2z"/>',
+  sync: '<path d="M20 11a8 8 0 0 0-14-5L3 9m0-6v6h6M4 13a8 8 0 0 0 14 5l3-3m0 6v-6h-6"/>',
+  sword: '<path d="m4 20 4-4m-3-4 7 7m-5-5L17 4l4-1-1 4-10 10M5 4l4 4m7 7 5 5m-7-1 5-5"/>',
+  search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
+  hex: '<path d="M12 2 21 7v10l-9 5-9-5V7zM12 7l4 5-4 5-4-5z"/>',
+  pulse: '<path d="M2 12h5l3-9 4 18 3-9h5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  coin: '<ellipse cx="12" cy="7" rx="8" ry="3"/><path d="M4 7v10c0 4 16 4 16 0V7M4 12c0 4 16 4 16 0"/>',
+  group: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-5h2a6 6 0 0 1 6 5v2m0-16a4 4 0 0 1 0 7m2 3q4 1 4 6"/>',
+  swap: '<path d="M3 7h17l-4-4m5 14H4l4 4"/>',
+  add: '<path d="M12 5v14M5 12h14"/>',
+  cross: '<path d="m6 6 12 12M18 6 6 18"/>',
+  crit: '<path d="m13 2-9 12h7l-1 8 10-13h-7z"/>',
+  heal: '<path d="M12 21 4 13C-2 6 7 0 12 7c5-7 14-1 8 6zM9 12h6m-3-3v6"/>',
+  shield: '<path d="M12 2 3 6v5c0 5 5 9 9 11 4-2 9-6 9-11V6zM12 6v11"/>',
+  tank: '<path d="M4 18V4l5 3h6l5-3v14l-5 3v-9l-3 2-3-2v9z"/>',
+  alert: '<path d="m12 3 10 17H2zM12 9v4m0 3v.5"/>',
+  check: '<path d="m4 12 5 5L20 6"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/>',
+  forward: '<path d="m9 6 6 6-6 6"/>',
+  radio: '<path d="M6 18a9 9 0 0 1 0-12m3 9a5 5 0 0 1 0-6m6 0a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/><circle cx="12" cy="12" r="1"/>',
+};
+function icon(key, size = 18) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]}</svg>`;
+}
+document.querySelectorAll("[data-icon]").forEach(el => el.innerHTML = icon(el.dataset.icon));
+const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, c =>
+  ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[c]);
+const pct = number => number == null ? "暂无" : (number * 100).toFixed(1) + "%";
+const clock = s => [Math.floor(s/60), s%60].map(n=>String(n).padStart(2,"0")).join(":");
+const samples = n => n >= 10000 ? (n/10000).toFixed(1) + " 万场" : n.toLocaleString("zh-CN") + " 场";
+const rarityNames = {Silver:"银色", Gold:"金色", Prismatic:"棱彩"};
+const tierNames = {all:"全体", casual:"娱乐", mid:"中分", high:"前 5%"};
+let state, revision = -1, rarity = "", catalog = [], byID = {}, assets = {};
+let catalogKey = "", assetsKey = "", renderedKey = "", pendingKey = "", toastTimer, requestID = 0;
+function setNotice(id, message) {
+  $(id).textContent = message || "";
+  $(id).hidden = !message;
+}
+function toast(message) {
+  clearTimeout(toastTimer);
+  setNotice("toast", message);
+  toastTimer = setTimeout(() => setNotice("toast", ""), 3000);
+}
+function art(table, row, cls = "") {
+  const src = assets[table]?.[row.id];
+  return src ? `<img alt="" draggable="false" class="${cls}" src="${escapeHTML(src)}">` :
+    `<span aria-hidden="true" class="fallback ${cls}">${escapeHTML(row.name?.[0] || "◇")}</span>`;
+}
+async function jsonAPI(url, options) {
+  const response = await fetch(url, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "请求未完成");
+  return data;
+}
+async function action(path, body, method = "POST") {
+  try {
+    const packet = await jsonAPI("/api/" + path, {method, headers:{"Content-Type":"application/json"},
+      body: body ? JSON.stringify(body) : undefined});
+    accept(packet);
+  } catch (error) {
+    toast(error instanceof TypeError ? "本地服务暂不可用" : error.message);
+  }
+}
+let currentSocket = null, retryTimer;
+function disconnect() {
+  clearTimeout(retryTimer);
+  const socket = currentSocket;
+  currentSocket = null;
+  if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000);
+}
+function connect() {
+  if (currentSocket) return;
+  const socket = currentSocket = new WebSocket(`ws://${location.host}/ws`);
+  socket.onopen = () => {
+    if (currentSocket !== socket) return;
+    revision = -1;
+    ++requestID;
+    assetsKey = catalogKey = renderedKey = pendingKey = "";
+    setNotice("connection-note", "");
+  };
+  socket.onmessage = event => {
+    if (currentSocket === socket) accept(JSON.parse(event.data));
+  };
+  socket.onclose = () => {
+    if (currentSocket !== socket) return;
+    currentSocket = null;
+    setNotice("connection-note", "连接已中断，正在重连本地服务…");
+    retryTimer = setTimeout(connect, 1300);
+  };
+}
+function accept(packet) {
+  if (!packet.state || packet.revision <= revision) return;
+  revision = packet.revision;
+  const past = state;
+  state = packet.state;
+  if (past?.phase === "IN_GAME" && state.phase === "IN_GAME") {
+    const added = (state.auto_ids || []).filter(id=>!past.auto_ids?.includes(id));
+    if (added.length) {
+      const names = added.map(id=>byID[id]?.name).filter(Boolean);
+      toast(names.length ? "已自动记录 · "+names.join("、") : "已自动记录海克斯");
+    }
+  }
+  if (past?.sync.running && !state.sync.running) toast(state.sync.message);
+  if (state.phase !== past?.phase || state.champion?.id !== past?.champion?.id) {
+    ++benchRequest;
+    benchPreview = null;
+    $("search").value = "";
+    rarity = "";
+    renderedKey = "";
+    hideTip();
+  }
+  paint();
+  refreshData();
+}
+async function refreshData() {
+  const nextAssets = state.seq + "-" + state.sync.running;
+  const nextCards = state.phase === "IN_GAME" && state.champion ?
+    [state.seq, state.champion.id, state.tier].join("-") : "";
+  const requested = nextAssets + "/" + nextCards;
+  if (pendingKey === requested) return;
+  // Switching back before a slower request completes must cancel its result.
+  if (pendingKey) { ++requestID; pendingKey = ""; }
+  if (nextAssets === assetsKey && nextCards === catalogKey) return;
+  pendingKey = requested;
+  const token = ++requestID;
+  const requestedTier = state.tier;
+  const hero = state.champion?.id;
+  const getAssets = nextAssets !== assetsKey;
+  const getCards = nextCards !== catalogKey;
+  try {
+    const [images, rows] = await Promise.all([
+      getAssets ? jsonAPI("/api/assets") : assets,
+      getCards && nextCards ? jsonAPI(`/api/catalog?champion=${hero}&tier=${requestedTier}`) : catalog
+    ]);
+    if (token !== requestID) return;
+    pendingKey = "";
+    assetsKey = nextAssets;
+    catalogKey = nextCards;
+    assets = images;
+    catalog = rows;
+    byID = Object.fromEntries(rows.map(row => [row.id, row]));
+    renderedKey = "";
+    paint();
+  } catch {
+    if (token === requestID) {
+      assetsKey = catalogKey = pendingKey = "";
+      toast("本地资料暂不可用，正在重试");
+      setTimeout(refreshData, 1800);
+    }
+  }
+}
+function paintContext() {
+  const hero = state.champion, me = state.player;
+  $("version").textContent = "版本 " + state.patch;
+  $("mock-switch").hidden = !state.mock;
+  $("phase").value = state.phase;
+  $("sync").disabled = state.sync.running;
+  $("sync-text").textContent = state.sync.running ? "同步中" : "同步数据";
+  setNotice("banner", state.banner);
+  setNotice("sync-note", state.sync.running ? state.sync.message : "");
+  for (const key of ["live","lcu"]) {
+    $(key).classList.toggle("online", state[key]);
+    $(key).title = state[key] ? "已连接" : "等待连接";
+    $(key).setAttribute("aria-label", $(key).textContent + $(key).title);
+  }
+  $("tiers").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.tier===state.tier));
+  const titles = {IDLE:"等待客户端", CHAMP_SELECT:"英雄选择", IN_GAME:"正在连接对局", POST_GAME:"对局结束"};
+  const portrait = hero ? `<div class="portrait">${art("champions", hero)}
+    ${me ? `<b>${me.level}</b>` : ""}</div>` : "";
+  const field = hero ? `<h2>${escapeHTML(hero.name)}</h2><span>${escapeHTML(hero.title)}</span>` : `<h2>${titles[state.phase]}</h2>`;
+  const stats = me ? `<div class="stats flex items-center gap-4">
+    <span>${icon("clock",15)}${clock(me.seconds)}</span>
+    <span title="击杀 / 死亡 / 助攻">${icon("sword",15)}${me.kda.join(" / ")}</span>
+    <span class="gold">${icon("coin",15)}${me.gold.toLocaleString("zh-CN")}</span>
+    ${me.is_dead ? "<b>等待复活</b>" : ""}</div>` : "";
+  $("who").innerHTML = `${portrait}<div><div class="hero-name flex items-baseline gap-2.5">${field}</div>${stats}</div>`;
+  $("opponents").innerHTML = state.build?.threat.enemies.length ?
+    `<span class="caption">敌方</span>` + state.build.threat.enemies.map(e =>
+      `<div class="enemy ${e.fed?"fed":""}" title="${escapeHTML(e.name)} · ${e.kda.join("/")}">${art("champions",e)}</div>`).join("") : "";
+  $("freshness").textContent = `常规模式 · 数据截至 ${state.snapshot_at.slice(0,10)} · 胜率仅供参考`;
+}
+let benchPreview = null, benchRequest = 0, swappingID = "";
+async function swapHero(button) {
+  const id = button.dataset.bench;
+  const ticket = button.dataset.swap;
+  if (swappingID || !button.isConnected || !ticket || ticket !== state.draft?.ticket ||
+      !state.client_options?.quick_swap) return;
+  const target = state.draft.bench.find(row=>row.id===id);
+  if (!target) return;
+  ++benchRequest;
+  benchPreview = null;
+  swappingID = id;
+  paintDraft();
+  try {
+    const reply = await panelPost("bench/swap",{champion_id:Number(id), ticket});
+    accept(reply);
+    toast(state.champion?.id===id ? "已换为" + target.name : "换人请求已提交，请查看客户端结果");
+  } catch (error) {
+    toast(error instanceof TypeError ? "未能确认换人结果，请查看客户端" : error.message);
+  } finally {
+    swappingID = "";
+    if (state.draft) paintDraft();
+  }
+}
+function currentComparison() {
+  return benchPreview || state.draft?.comparison;
+}
+async function previewHero(id) {
+  const ticket = ++benchRequest;
+  if (benchPreview?.best.id === id) { benchPreview = null; paintDraft(); return; }
+  try {
+    const view = await jsonAPI("/api/bench/" + id + "/preview");
+    if (ticket !== benchRequest || !state.draft) return;
+    if (!view.best || view.tier !== state.tier || !state.draft.bench.some(r=>r.id===id)) {
+      toast("备选席已更新，请重新选择");
+      return;
+    }
+    benchPreview = view;
+    paintDraft();
+  } catch { toast("暂时无法预览，请稍后重试"); }
+}
+function paintDraft() {
+  const draft = state.draft;
+  const swap = !!(state.client_options?.quick_swap && draft.ticket);
+  $("bench-hint").classList.toggle("enabled",swap);
+  $("bench-hint").textContent = swap ? "点击即换人 · 当前英雄会被放回" :
+    draft.swap_hint || "点击预览符文和胜率差";
+  if (swap) benchPreview = null;
+  if (benchPreview && (benchPreview.tier !== state.tier ||
+      benchPreview.other?.id !== (draft.champion_id || undefined) ||
+      !draft.bench.some(row=>row.id===benchPreview.best.id))) benchPreview = null;
+  for (const key of ["team","bench"]) {
+    const bench = key === "bench";
+    $(key+"-list").innerHTML = draft[key].map((row, index)=>{
+      const tag = bench ? "button" : "div";
+      const watching = benchPreview?.best.id === row.id;
+      const behavior = swap ? `data-swap="${escapeHTML(draft.ticket)}"` : `aria-pressed="${watching}"`;
+      const attrs = bench ? `type="button" data-bench="${row.id}" ${behavior} ${swappingID?"disabled":""}
+        aria-label="${swap?"换用":"预览"}${escapeHTML(row.name)}，胜率${pct(row.win_rate)}"` : "";
+      const label = swappingID===row.id ? "换人中" : swap ? "换用" : watching ? "已预览" : "预览";
+      return `<${tag} ${attrs} class="draft-row flex items-center gap-3 ${row.me ? "mine" : ""}">
+        <span class="rank">${index+1}</span>${art("champions",row)}
+        <span class="min-w-0 flex-1"><b>${escapeHTML(row.name)}</b> ${row.me ? "<em>自己</em>" : ""}
+        <small>${escapeHTML(row.title)}</small></span><span class="text-right"><strong>${pct(row.win_rate)}</strong>
+        <small>${samples(row.games)}${row.low_sample ? " · 小样本" : ""}</small></span>
+        ${bench ? `<span class="bench-label">${label}</span>` : ""}</${tag}>`;
+    }).join("") || '<p class="caption py-8 text-center">暂无英雄</p>';
+  }
+  const comparison = currentComparison();
+  $("bench-compare").hidden = !comparison;
+  if (!comparison) return;
+  const {best, other, difference, cards} = comparison;
+  const relative = other ? (other.me ? "当前" : "备选") + escapeHTML(other.name) : "";
+  const text = !other || difference == null ? (benchPreview ? "暂无可对比的样本" : "备选中胜率最高") :
+    difference < 0.001 ? `与${relative}胜率接近` :
+    `比${relative}${comparison.lower ? "低" : "高"} ${(difference * 100).toFixed(1)} 个百分点`;
+  $("bench-compare").innerHTML = `<div class="compare-caption">
+    <h2>${icon("pulse")}${benchPreview ? "备选预览" : "换人参考"}</h2>
+    ${benchPreview ? '<button type="button" data-reset-bench>返回推荐</button>' :
+    `<span class="caption">${tierNames[state.tier]} · 高胜率强化</span>`}</div>
+    <div class="comparison">${art("champions", best)}<strong>${escapeHTML(best.name)}</strong>
+      <b>${pct(best.win_rate)}</b><span class="caption">${text}</span></div>
+    <div class="scout-list">${cards.map(card=>`<div class="scout-card ${card.rarity}" data-scout="${card.id}" tabindex="0">
+      ${art("augments",card)}<div><b>${escapeHTML(card.name)}</b>
+        <small>${pct(card.win_rate)}${card.low_sample?" · 小样本":""}</small></div></div>`).join("")}</div>`;
+}
+function paintThreats() {
+  const t = state.build.threat;
+  const ad = Math.round(t.ratio_ad * 100);
+  const labels = {crit:"暴击", heal:"回复", shield:"护盾", tank:"坦度"};
+  $("threat-data").innerHTML = `
+    <div class="split flex items-center justify-between"><span>物理伤害 <b>${ad}%</b></span>
+      <span><b>${100-ad}%</b> 魔法伤害</span></div>
+    <div class="meter" role="img" aria-label="物理占比 ${ad}%，魔法占比 ${100-ad}%">
+      <i style="width:${ad}%"></i><i style="width:${100-ad}%"></i></div>
+    <div class="grid grid-cols-4 gap-2 signals">${Object.entries(labels).map(([k,n])=>
+      `<div class="signal ${t.scores[k]>=state.thresholds[k]?"high":""}" title="${n}威胁，满分 100">
+        ${icon(k,16)}<span>${n}</span><b>${t.scores[k]}</b></div>`).join("")}</div>
+    ${t.fed_alerts.length ? `<div class="alerts flex items-center flex-wrap gap-2">${icon("alert",16)}<strong>发育领先</strong>
+      ${t.fed_alerts.map(e=>`<span title="发育系数 ${e.fed_weight}">${escapeHTML(e.name)} <b>${e.kda.join(" / ")}</b></span>`).join("")}</div>`
+      : '<p class="quiet">暂无敌方英雄明显领先</p>'}`;
+}
+function paintBuild() {
+  const b = state.build;
+  $("synergy").textContent = b.synergies.length ? b.synergies.join(" · ") : b.role_name + "路线";
+  $("build").innerHTML = b.slots.map(r=>{
+    const next = r.id === b.next_item?.id;
+    const label = r.owned ? "已持有" : next ? "下一件" : r.locked ? "核心" :
+      ({counter:"针对", synergy:"联动", boots:"移速", baseline:"常规", flex:"补位"})[r.kind];
+    return `<li class="build-row flex items-center ${next?"next":""}">
+      <span class="position">${r.owned ? icon("check",16) : r.slot}</span>
+      <div class="item-art">${art("items",r)}${r.locked?icon("lock",14):""}</div>
+      <div class="item-info min-w-0 flex-1"><h3>${escapeHTML(r.name)}<span class="price">${r.price.toLocaleString("zh-CN")} 金</span></h3>
+      <p>${escapeHTML(r.reason)}</p></div>
+      <span class="status ${r.owned?"owned":r.kind}">${label}</span></li>`;
+  }).join("");
+}
+let previewRequest = 0;
+async function previewCard(card, token) {
+  try {
+    const info = await jsonAPI("/api/preview/" + card.id);
+    if (previewRequest !== token || info.id !== card.id || state.phase !== "IN_GAME" ||
+        state.champion?.id !== info.champion || info.tier !== state.tier) return;
+    const next = info.next_item;
+    const stats = info.hero_rate != null && card.win_rate != null ?
+      `<div class="caption">该英雄本分段胜率 ${pct(info.hero_rate)} · 符文持有胜率 ${pct(card.win_rate)}${card.low_sample?"（小样本）":""}</div>` : "";
+    $("preview").innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2">
+        <h3>锁定后出装预览</h3><span class="caption">${escapeHTML(info.synergies.join(" · ") || "常规路线")}</span></div>
+      <div class="preview-items grid grid-cols-6 gap-2">${info.slots.map(r=>
+        `<div class="${r.owned?"already":r.id===next?.id?"proposed":""}" title="${escapeHTML(r.name)}">
+          ${art("items",r)}<span>${escapeHTML(r.name)}</span></div>`).join("")}</div>
+      <div class="preview-next">${next ? `<b>下一件 · ${escapeHTML(next.name)}</b>${escapeHTML(info.changed?next.reason:"当前出装顺序不变")}` : "六个装备栏已满"}</div>
+      ${stats}`;
+    $("preview").hidden = false;
+  } catch { /* Preview is optional. Local search stays usable. */ }
+}
+function renderResults() {
+  const token = ++previewRequest;
+  $("preview").hidden = true;
+  if (!state?.champion) return;
+  hideTip();
+  const q = $("search").value.trim().toLowerCase().replace(/[\s·_\-！!]/gu,"");
+  const filtered = catalog.filter(c=>!state.selected.includes(c.id) && (!rarity || c.rarity === rarity));
+  function score(c) {
+    const keys = [c.name.toLowerCase().replace(/[\s·_\-！!]/gu,""), c.initials, c.pinyin, c.id];
+    return keys.includes(q) ? 3 : keys.some(v=>v.startsWith(q)) ? 2 : keys.some(v=>v.includes(q)) ? 1 : 0;
+  }
+  const matches = q ? filtered.filter(c=>score(c)).sort((a,b)=>score(b)-score(a)) :
+      filtered.filter(c=>c.games).slice(0,12);
+  $("rarities").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.rarity===rarity));
+  $("list-title").textContent = q ? "搜索结果 · "+matches.length : "高胜率推荐";
+  $("list-caption").textContent = q ? "点击结果锁定符文" : tierNames[state.tier]+" · 按样本量平滑排序";
+  $("no-results").hidden = matches.length !== 0;
+  $("results").classList.toggle("searching", Boolean(q));
+  $("results").hidden = matches.length === 0;
+  $("results").innerHTML = matches.map(c=>`<button class="card ${c.rarity}" data-lock="${c.id}"
+      aria-label="锁定${escapeHTML(c.name)}，${rarityNames[c.rarity]}，胜率${pct(c.win_rate)}">
+      <span class="card-art">${art("augments",c)}</span>
+      <span class="card-meta"><b>${escapeHTML(c.name)}</b>
+      <span class="rate">${pct(c.win_rate)} ${c.low_sample && c.games ? '<small>小样本</small>' : ""}</span></span>
+      ${q ? `<span class="search-copy"><span>${rarityNames[c.rarity]} · ${c.games ? samples(c.games) : "暂无统计"}</span>
+        ${escapeHTML(c.description)}</span><span class="lock-label">锁定</span>` :
+        `<span class="pick-plus">${icon("add",16)}</span>`}</button>`).join("");
+  $("results").scrollTop = 0;
+  if (q && matches.length === 1 && state.selected.includes(null)) previewCard(matches[0], token);
+}
+function paintAugments() {
+  const route = state.build.slots.map(r=>r.id+Number(r.owned)).join("-");
+  const key = [catalogKey,...state.selected,...(state.auto_ids||[]),state.reviewing,
+    JSON.stringify(state.offers),route].join("/");
+  if (renderedKey === key) return;
+  renderedKey = key;
+  const count = state.selected.filter(Boolean).length;
+  $("picked").textContent = count + " / 4";
+  $("selection-hint").textContent = count ? "点击已选符文移除" : "点击符文锁定";
+  $("slots").innerHTML = state.selected.map((id,index)=>{
+    const c = byID[id];
+    return c ? `<button class="slot active ${c.rarity}" data-remove="${c.id}" aria-label="移除${escapeHTML(c.name)}">
+      ${art("augments",c)}<span>${escapeHTML(c.name)}</span>${icon("cross",13)}
+      ${state.auto_ids?.includes(id)?'<small class="auto-tag">自动</small>':""}</button>` :
+      `<div class="slot blank" aria-label="空槽位 ${index+1}">${icon("add",22)}</div>`;
+  }).join("");
+  paintOffers(state.offers || [], state.reviewing);
+  renderResults();
+}
+function paintOffers(offers, reviewing) {
+  const recognized = offers.some(group=>group.length);
+  if (!recognized) { $("quick-mount").replaceChildren(); return; }
+  const active = offers.filter(group=>group.length===1 && group[0].best).length;
+  const title = reviewing ? "等待确认已选项" : "当前海克斯";
+  const hint = reviewing ? "未识别到已选图标时，可点击补记" :
+    state.vision?.auto_record ? "请在游戏内选择，确认图标后自动记录" : "在游戏内选好后，点击这里记录";
+  $("quick-mount").innerHTML = `<section class="quick">
+    <div class="quick-heading"><h3>${title}</h3><small>${hint}</small></div>
+    <div class="grid grid-cols-3 gap-2 offer-grid${offers.length===4?" four-offers":""}">${offers.map((group,i)=>{
+      const ambiguous = group.length>1;
+      const best = !ambiguous && group[0]?.best;
+      const label = ambiguous ? group.length+" 个相似候选" : best ? (active>1?"并列推荐":"优先推荐") : "";
+      const rows = group.map(row=>{
+        const c = byID[row.id];
+        if (!c) return "";
+        const tier = row.tier===state.tier ? "" : tierNames[row.tier]+" · ";
+        const stats = row.games ? tier+"胜率 "+pct(row.win_rate)+" · "+samples(row.games) : "暂无该英雄样本";
+        return `<button type="button" class="${c.rarity}" data-lock="${c.id}" ${row.selected?"disabled":""}
+          aria-label="记录${escapeHTML(c.name)}，推荐值 ${row.value} 分">
+          <span class="offer-hero">${art("augments",c)}<b>${escapeHTML(c.name)}</b></span>
+          <span class="offer-value"><strong>${row.value}</strong> 分${row.selected?" · 已选":""}</span>
+          <span class="score-line"><i style="width:${row.value}%"></i></span>
+          <span class="offer-rate">${stats}${row.low_sample&&row.games?" · 小样本":""}</span>
+          <span class="offer-why">${escapeHTML(row.reason)}</span></button>`;
+      }).join("");
+      return `<div class="quick-list ${best?"best":""} ${ambiguous?"collided":""}">
+        <div class="quick-order"><small>第 ${i+1} 张</small><b>${label}</b></div>
+        <div class="offer-rows">${rows||'<span class="waiting">等待图标稳定</span>'}</div></div>`;
+    }).join("")}</div>
+    <p class="score-note">推荐值满分 100，综合样本、英雄定位与已选联动。相似图标需手动确认。</p>
+  </section>`;
+}
+function showTip(button) {
+  if (button.closest(".searching")) return;
+  const card = button.dataset.scout ? currentComparison()?.cards.find(c=>c.id===button.dataset.scout) :
+    byID[button.dataset.lock || button.dataset.remove];
+  if (!card) return;
+  const tip = $("card-info");
+  tip.innerHTML = `<b class="${card.rarity}">${rarityNames[card.rarity]} · ${escapeHTML(card.name)}</b>
+    <p>${escapeHTML(card.description)}</p><small>${card.games ? samples(card.games) +
+    " · 胜率 " + pct(card.win_rate) + (card.low_sample ? " · 样本较少" : "") : "暂无统计"}</small>`;
+  tip.hidden = false;
+  const rect = button.getBoundingClientRect();
+  tip.style.left = Math.max(8,Math.min(rect.left,innerWidth-tip.offsetWidth-8))+"px";
+  tip.style.top = (rect.top > tip.offsetHeight + 15 ? rect.top - tip.offsetHeight - 8 : rect.bottom + 8) + "px";
+}
+function hideTip(){ $("card-info").hidden = true; }
+function paint() {
+  paintContext();
+  const draft = state.phase === "CHAMP_SELECT", game = state.phase === "IN_GAME" && state.build?.champion;
+  $("ingame").hidden = !game;
+  $("draft").hidden = !draft;
+  $("idle").hidden = Boolean(game || draft);
+  if (draft) paintDraft();
+  else if (game) {
+    paintThreats();
+    paintBuild();
+    paintAugments();
+  } else {
+    const [title, detail] = ({
+      pending:["对局已找到", "请在游戏客户端确认接受对局。"],
+      accepted:["已接受对局", "正在等待其他玩家确认。"],
+      declined:["已拒绝对局", "请在客户端查看匹配状态。"],
+      unknown:["正在确认对局", "请在游戏客户端查看就绪状态。"],
+      manual:["请手动接受对局", "无法确认是海克斯大乱斗，未自动接受。"],
+      submitted:["已发送接受请求", "等待客户端确认，本轮不会重复提交。"],
+      failed:["自动接受未确认", "请立即查看客户端并手动确认。"],
+      IDLE:["等待英雄选择", "进入选人阶段后，自动显示我方与备选英雄的胜率。"],
+      IN_GAME:["等待对局数据", "正在读取本地对局信息，连接后将自动显示推荐。"],
+      POST_GAME:["本局已结束", "下一局开始时，强化符文和装备建议会自动重置。"]
+    })[state.ready || state.phase];
+    $("idle").innerHTML = `<div class="idle-icon">${icon("radio",38)}</div><h2>${title}</h2><p>${detail}</p>`;
+  }
+  document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+}
+$("phase").addEventListener("change", e=>action("mock/phase",{phase:e.target.value}));
+$("sync").addEventListener("click", ()=>action("sync"));
+$("search").addEventListener("input", renderResults);
+function chooseAction(b) {
+  if (!b) return;
+  const d = b.dataset;
+  if (d.swap) return swapHero(b);
+  if (d.bench) return previewHero(d.bench);
+  if ("resetBench" in d) { ++benchRequest; benchPreview = null; paintDraft(); return; }
+  if (d.tier) return action("tier",{tier:d.tier});
+  if ("rarity" in d) { rarity = d.rarity; renderResults(); }
+  if (d.lock) {
+    if (state.selected.every(Boolean)) { toast("已选满四个，请先移除一个符文"); return; }
+    $("search").value = "";
+    return action("augments",{id:Number(d.lock)});
+  }
+  if (d.remove) return action("augments/"+d.remove, null, "DELETE");
+}
+document.addEventListener("click", e=>chooseAction(e.target.closest("button")));
+for (const type of ["mouseover","focusin"]) document.addEventListener(type, e=>{
+  const b = e.target.closest?.("button[data-lock],button[data-remove],[data-scout]");
+  if (b) showTip(b);
+});
+for (const type of ["mouseout","focusout","scroll"]) document.addEventListener(type,hideTip,true);
+window.addEventListener("resize",hideTip);
+document.addEventListener("keydown",e=>{ if (e.key==="Escape") hideTip(); });
+window.addEventListener("pagehide", disconnect);
+window.addEventListener("pageshow", event => { if (event.persisted) connect(); });
+if (window.chrome?.webview?.postMessage) {
+  const bridge = window.chrome.webview;
+  const mini = $("mini");
+  let supported = false, compact = false, lastMini = "";
+  const toggleMini = () => bridge.postMessage(compact ? "mini-off" : "mini-on");
+  mini.onclick = toggleMini;
+  $("mini-offers").onclick = e => {
+    if (e.target.closest("[data-check-vision]")) {
+      bridge.postMessage("mini-off");
+      document.dispatchEvent(new Event("open-vision-settings"));
+      return;
+    }
+    if (e.target.closest("[data-expand]")) bridge.postMessage("mini-off");
+  };
+  function presentSmallWindow() {
+    const game = state?.phase === "IN_GAME" && state.build?.champion;
+    mini.hidden = !supported || !(game || compact);
+    if (!compact) return;
+    if (!game) {
+      if (state) bridge.postMessage("mini-off");
+      return;
+    }
+    const next = state.build.next_item;
+    const v = state.vision || {};
+    const title = state.reviewing ? "核对已选" : v.status==="paused" ? "识别暂停" :
+      v.status==="unavailable" ? "识别不可用" : v.auto_record ? "自动记录" : v.enabled ? "识别中" : "手动记录";
+    $("mini-title").textContent = state.champion.name + " · " + title;
+    const cache = [catalogKey,assetsKey,v.enabled,v.status,state.champion.id,next?.id,...state.selected,
+      ...(state.auto_ids||[]),JSON.stringify(state.offers),state.build.threat.ratio_ad].join("/");
+    if (cache === lastMini) return;
+    lastMini = cache;
+    const shown = state.offers?.some(group => group.length);
+    $("mini-offers").classList.toggle("four-offers",!!shown && state.offers.length===4);
+    $("mini-offers").innerHTML = shown ? state.offers.map((group,i) => {
+      const row = group[0], card = byID[row?.id];
+      if (group.length>1) {
+        const options = group.map(c=>({
+          name:byID[c.id]?.name || "载入中",
+          score:c.games ? c.value : null
+        }));
+        const names = options.map(c=>c.name+" "+(c.score===null?"暂无样本":c.score+"分")).join("、");
+        return `<button type="button" data-expand class="mini-review"
+            title="${escapeHTML(names)}" aria-label="第 ${i+1} 张有相似图标，展开核对${escapeHTML(names)}">
+          ${options.slice(0,2).map(c=>`<span><b>${escapeHTML(c.name)}</b><em>${c.score===null?"—":Number(c.score)+"<i>分</i>"}</em></span>`).join("")}
+          <small>${group.length} 个候选 · 核对</small></button>`;
+      }
+      if (!card) {
+        return `<button type="button" data-expand class="mini-review">
+          <span>第 ${i+1} 张</span><b>待识别</b><small>展开查看</small></button>`;
+      }
+      return `<button type="button" class="mini-card ${row.best?"best":""}" data-lock="${card.id}"
+        title="${escapeHTML(card.name+" · "+row.reason)}"
+        aria-label="记录${escapeHTML(card.name)}，推荐值 ${row.value} 分" ${row.selected ? "disabled":""}>
+        <span>${art("augments",card)}<b>${escapeHTML(card.name)}</b></span>
+        <strong>${row.value}<small> 分</small></strong>
+        <small>${row.selected?"已选":row.best?"优先推荐":row.low_sample?"小样本":"胜率 "+pct(row.win_rate)}</small>
+      </button>`;
+    }).join("") :
+      `<button type="button" data-check-vision>
+        <b>${!v.enabled?"开启海克斯识别":v.status==="paused"?"切回游戏后继续识别":
+            v.status==="unavailable"?"识别不可用":v.status==="loading"?"正在载入图标":"等待海克斯选项"}</b>
+        <small>${v.enabled?"检查显示器与图标位置":"点击设置"}</small></button>`;
+    $("mini-picks").innerHTML = state.selected.map((id,i) => {
+      const card = byID[id];
+      return card ? `<span title="${escapeHTML(card.name)}">${art("augments",card)}
+        <b>${escapeHTML(card.name)}</b></span>` : `<span class="free">空位 ${i+1}</span>`;
+    }).join("");
+    const ad = Math.round(100*state.build.threat.ratio_ad);
+    $("mini-item").innerHTML = (next ?
+      `${art("items",next)}<span>下一件</span> <b>${escapeHTML(next.name)}</b>` : "<b>装备栏已满</b>") +
+      `<small>物 ${ad}% · 魔 ${100-ad}%</small>`;
+  }
+  document.addEventListener("pilot-state",presentSmallWindow);
+  $("profile-folder").hidden = false;
+  $("profile-folder").onclick = () => bridge.postMessage("open-profile");
+  bridge.addEventListener("message", ({data}) => {
+    if (data === "mini-on" || data === "mini-off") {
+      supported = true;
+      compact = data === "mini-on";
+      document.body.classList.toggle("compact",compact);
+      mini.setAttribute("aria-pressed",String(compact));
+      mini.title = compact ? "恢复完整面板" : "将推荐缩到屏幕右上角";
+      $("mini-label").textContent = compact ? "展开" : "小窗";
+      lastMini = "";
+      presentSmallWindow();
+      window.scrollTo(0,0);
+      return;
+    }
+    if (typeof data !== "string" || !/^pin-(on|off)(-temporary)?$/.test(data)) return;
+    const pinned = data.startsWith("pin-on");
+    $("pin").hidden = false;
+    $("pin").setAttribute("aria-pressed", String(pinned));
+    $("pin").title = pinned ? "取消窗口置顶" : "让助手显示在其他普通窗口上方";
+    $("pin-label").textContent = pinned ? "已置顶" : "置顶";
+    if (data.endsWith("-temporary")) toast("已切换置顶状态，配置目录不可写，仅本次生效");
+  });
+  $("pin").onclick = () => bridge.postMessage(
+    $("pin").getAttribute("aria-pressed") === "true" ? "pin-off" : "pin-on"
+  );
+  bridge.postMessage("pin-status");
+  bridge.postMessage("mini-status");
+}
+connect();

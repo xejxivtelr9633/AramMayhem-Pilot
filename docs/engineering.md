@@ -1,0 +1,159 @@
+# 工程与验收说明
+
+[返回使用说明](../README.md)
+
+## 数据口径
+
+同步流程按 [上游约定](https://github.com/czgreat/aramhex-data/blob/main/AGENTS.md) 从 `latest.json` 读取 `seq` 和 `path`，固定到同一 `data-v{seq}`。检查 `meta.json` 和每张统计表的 SHA-256，核对版本、模式、分段别名和英雄集合。下载源列表在 `backend/sources.py`。
+
+| 数据 | 合并规则 |
+| --- | --- |
+| 分段 | 根目录表示 `all`，其余使用 `bands/casual`、`bands/mid` 和 `bands/high`。`top` 为 `high` 的别名。分段切换影响英雄、备战席和符文统计 |
+| 强化符文 | 以 `modeName == "KIWI"` 的 `augmentList` 路径尾段对齐 `augmentNameId`。再用数字编号与 `AugmentPlatformId` 及国服统计核对。排除 `meta.excluded_augments` 中的编号 |
+| 中文说明 | 当 `summaryDescription` 为空时，以模式定义 `DescriptionTra` 对应国服词条。解析固定值、百分比、随等级变化的端点与可识别的计算项。未求值的属性加成、任务进度和特殊表达式保留提示。只读取数据，不执行表达式 |
+| 推荐 | `hero_augments[英雄编号][符文编号]` 中的实际 `wins`、`games`、`win_rate`、`low_sample` 分开保留。排序分数为 `(wins + 300 × 英雄分段胜率) / (games + 300)`，可靠样本优先。4 个只在静态库里的符文可搜索，不参加默认榜单 |
+| 装备 | `items.json` 结合 `item_metadata.json` 的 `complete_equipment`、商店状态、专属限制与鞋类标签确定可购买池。对局中的升级品映射回基础成装。历史条目可用于识别，不能直接加入推荐池 |
+| 核心路线 | `core_builds[英雄编号][0].items` 提供三件套。批次 28 的来源已按英雄优先前 5% 样本，部分使用全体。当前四档共用该表，避免虚构四套分段路线 |
+| 命运之武器 | `hero_augment_items[英雄编号]["3081"].items[n].item` 表示一个候选首件。按顺序取第一个可用且符合出装约束的候选，缺失时沿用常规核心 |
+
+批次 28 的模式池共 244 项，排除 1337 和 3176 后共 242 项，其中银色 71、金色 99、棱彩 72。装备字典 863 条，满足成装或升级鞋筛选的有 115 条。具体样本限制见 [上游版本元数据](https://github.com/czgreat/aramhex-data/blob/data-v28/patches/16.24/normal/meta.json)。
+
+## 本地计算与状态
+
+`backend/runtime.py` 在单个事件循环中维护对局、分段、四个符文槽和递增版本号。两组采集独立运行。同步进程写入临时文件，校验通过后用原子替换发布缓存。数据变化时以小块传回主进程。WebSocket 每个订阅者只排队最新的完整状态，慢页面不会阻塞其他页面。浏览器本地检索已加载的拼音目录，只有单条搜索结果才向本机请求无副作用的出装预览。
+
+- 客户端读取 `GET /lol-gameflow/v1/gameflow-phase`，在就绪时读取 `GET /lol-matchmaking/v1/ready-check`，在选人时读取 `GET /lol-champ-select/v1/session`。备选席支持 `benchChampions` 对象和 `benchChampionIds` 数字列表。令牌只用于回环连接。读取权限错误通过非阻塞横幅提示。
+- 首次安装时游戏连接只读。仅在对应功能开启后允许两种客户端写操作。通过 `GET /lol-gameflow/v1/session` 校验 [海克斯大乱斗队列 2400](https://static.developer.riotgames.com/docs/lol/queues.json)。队列尚未分配或就绪检查时会话尚未建立，可从 `GET /lol-lobby/v2/lobby` 复核队列和阶段。拒绝已知的其他队列、自定义或排位，拒绝凭据失效、重定向和未知状态。详情参见 [Riot 关于客户端接口的说明](https://developer.riotgames.com/docs/lol#league-client-api)。
+- 自动接受要求就绪状态仍为 `InProgress`，本人响应为 `None`，没有隐藏就绪弹窗的标记。二次检查后每轮最多发送一次 `POST /lol-matchmaking/v1/ready-check/accept`，即使超时也不重发。
+- 快速换人要求有效的选人会话票据和明确的面板点击。串行复核本人的座位、当前英雄、选人阶段、队列和目标仍在备选席，发送前撤销票据。仅发送 `POST /lol-champ-select/v1/session/bench/swap/{championId}`。模拟模式只对副本作交换。
+- [Live Client Data API](https://developer.riotgames.com/docs/lol#game-client-api) 仅访问 `GET https://127.0.0.1:2999/liveclientdata/allgamedata`。本机游戏连接关闭证书校验，同时禁用代理和重定向。外部数据及远程模型保持 TLS 校验。单次短暂丢包保留上次有效对局。
+- `FedWeight = clamp(1 + 0.08 × (击杀 − 死亡) + 0.03 × 助攻 + 0.05 × (等级 − 敌方平均等级), 0.6, 1.8)`，达到 1.35 标记领先。按百分之一为单位累加，避免边界浮点误差。
+- 每名敌人的压力为 `(600 + 110 × 等级 + 可见装备总价) × FedWeight`。基础物理占比来自英雄及定位规则。纯物理／法术装备按 86% 装备方向加 14% 英雄先验分摊，混合及防御装备沿用英雄先验。两类加权总和给出威胁条占比。
+- 暴击、回复、护盾和坦度依据英雄名单及装备标签得到个人强度 0–1。每项累加 `(18 + 90 × 个人压力占比) × 个人强度`，四舍五入并封顶 100。系数为可审计的启发式参数，不能还原真实伤害或敌方钱包。
+- 已购装备占用实际格数。核心、强联动、针对、鞋类和常规补位都经过定位、商店及互斥检查。巨蛇之牙直接针对护盾。当前版本影焰只作为法系低血量爆发备选，面板提示其不削盾。
+
+## 本地面板接口
+
+服务只绑定回环地址，限制 Host 与浏览器 Origin。面板更改本地设置及测试模型接口时，须提供同源请求头、JSON 正文和当前服务的临时令牌。模型密钥仅保存在本机配置目录的 `.env`，不会返回到面板。变更模型服务地址后不沿用旧密钥。连接测试可在未启用参谋时独立使用。
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/api/state`、`/api/assets` | 完整状态与本地图片索引 |
+| GET | `/api/search?q=zghs` | 当前英雄和分段的搜索，支持 `rarity` 和 `limit` |
+| GET | `/api/catalog?champion=222&tier=high` | 浏览器的本地搜索目录 |
+| GET | `/api/preview/1048` | 临时加入一个符文后的方案，不改变槽位、不触发参谋 |
+| GET | `/api/bench/157/preview` | 预览当前备选席中指定英雄的胜率差和三个强化符文 |
+| GET | `/api/panel` | 本地面板使用自定义头请求临时会话令牌 |
+| POST | `/api/client/settings` | 分别设置 `auto_accept` 和 `quick_swap`，仅接受布尔值，当前状态从 `/api/state` 读取 |
+| POST | `/api/bench/swap` | 校验选人票据 `ticket` 和数字 `champion_id` 后申请换人 |
+| GET / POST | `/api/vision/settings` | 读取或保存识别、`windows_ocr` 兜底、自动记录开关、显示器与校准位置。校准只传数值标记 |
+| GET | `/api/vision/history` | 当前用户配置目录下最近 10 局的时间、英雄和已选强化 |
+| POST | `/api/vision/history/clear` | 清空已存历史，保留本局已选槽位 |
+| POST | `/api/tier` | `{"tier":"mid"}` |
+| POST / DELETE | `/api/augments` / `/api/augments/1048` | 锁定时发送 `{"id":1048}`，移除时仅用路径编号 |
+| POST | `/api/sync` | 后台更新，重复触发时沿用已有任务 |
+| POST | `/api/mock/phase` | 仅模拟模式，接受 `{"phase":"CHAMP_SELECT"}` 等四种状态 |
+| GET / POST | `/api/coach/settings` | 读取不含密钥的连接摘要，或保存并立即切换参谋 |
+| POST | `/api/coach/test` | 不保存草稿，仅使用短测试文字测量首字延迟 |
+| POST | `/api/coach/tiebreak` | `{"ids":[1048,3081]}`，候选须互异且未锁定 |
+| WS | `/ws` | 首个消息和后续更新均为 `{"revision":数字,"state":完整状态}` |
+
+## 图标与参谋
+
+0.5.0 在游戏前台按屏幕高度截取中央卡片区域。一次采样包含整排，按暗色内框、顶部亮边、轮廓比例、中心与间距判定三卡或四卡。单张上边缘受遮挡时需额外核对两侧边线和暗色背景。不会将整块画面交给文字识别。未找到卡框时，只有用户校准的三卡区域可回退到纯图标匹配。旧版手动校准与已选栏位置仍会保留。
+
+图标先按全池低分辨率特征筛选。边框提示与图案冲突时，在全池中复核。低置信度、相似图案、图标缺失时，若 `windows_ocr_fallback` 生效，在独立采集线程用 Windows.Media.Ocr 简体中文语言包核对标题小图。用标准化卡名与本地模式池做精确匹配，近似匹配仅在已有图标候选内允许一个字符差别，保留有歧义的结果。属性碎片可通过下方标签形状或卡名后缀排除。缺语言包、系统拒绝访问或识别超时时，自动回到图标匹配。系统文字识别不得保存或上传画面，面板仅接收校验后的候选编号与状态。
+
+参谋设置页独立加载。请求带面板自定义头时，同一次本机读取可取得写操作令牌。读取和测试不阻止表单输入与保存。读取、取得令牌、保存确认和测试分别有截止时间，写操作不自动重试。过时的关闭事件和读取结果不能清空已经重开的表单。识别设置与历史并行读取，历史失败不影响开关。
+
+大卡片使用 `augmentLargeIconPath`，已选栏使用 `augmentSmallIconPath`。界面保留三张或四张选项的原始顺序。每张卡的推荐值以 50 为基准，叠加 `clamp(350 × (持有胜场 − 样本 × 英雄基准胜率) / (样本 + 300), −35, 35)`。已选同标签加 8 分，定位契合加 4 分，匹配已购或锁定的核心装备加 3 分，结果取整并限制在 0–100。所选分段无样本时查询全体。至少两张身份明确且具有有效样本的卡片才标最高分，碰撞组不参与高亮。
+
+识别线程仅在对局数据有效且游戏为前台窗口时处理选定显示器。切出游戏后暂停采集并保留可点击候选，恢复时从新帧重新验证。开启自动记录后，选项消失两帧时在左半屏底部 22% 高度的区域中匹配最近候选，小图标需连续两帧位置和身份相符。搜索窗口为 24 秒。若已校准四个已选槽，则只检查这四个小框。没有近期候选时，仅允许在校准框内连续三帧、图标唯一且相关度至少为 0.88 的结果。手动补记优先，手动移除的编号本局被抑制。识别和保存失败不阻塞核心逻辑。
+
+小窗与置顶使用仅限同源的 WebView2 固定消息，互相独立。小窗位于当前屏幕右上方，按工作区、缩放和标题栏尺寸限制大小，展开时恢复原有位置和最大化状态。
+
+图标预处理使用透明度大于 128 的掩码，将有效区域裁至 48×48，叠加在 `#0D1520` 上后转为灰度并计算 Sobel 梯度。另保留一份含原始透明边距的模板以适配完整纹理。按同稀有度紧裁模板之间的归一化相关度生成高于 0.88 的相似对，经卡名核对仍有歧义时由玩家确认。此次快照共 246 对，94 个符文没有同稀有度碰撞。图标资源重复使用会限制仅靠图像可区分的候选数。
+
+采集前设置每显示器 DPI 感知。区域相对屏幕中心定位，仅按屏幕高度缩放，每侧留 15% 空间。1、3、7、11、15 级及相邻一级为每秒 3 帧，检测到候选或核对已选时保持每秒 3 帧，其余每秒 1 帧。标题指纹不变且图标的 64 位差值哈希相差不超过 2 位时复用上一帧计算。先用 HSV 边缘分桶，颜色不确定时查全池。平移低分辨率特征筛选候选，轮廓对齐后做带掩码的 `TM_CCOEFF_NORMED`。初始分数 0.65–0.78 时对前五名细查 0.95 和 1.05 倍缩放，按灰度 0.7、梯度 0.3 合并同一位置的分数。两帧内至少两个不同候选各达到 0.72 才显示。单卡刷新不重算其他未变化的区域。
+
+参谋通过异步 HTTP 流式读取纯文本。仅向已配置的服务发送 `/chat/completions`，连接超时 3 秒，每次读取超时 8 秒，总时限 25 秒。请求正文按字符限制到 1,200 以内。长度紧张时将队友和敌方装备压缩为编号，保留候选、白名单和规则摘要。装备行必须精确匹配当前英雄可购白名单。战术行拒绝装备名、购买指令和链接。后续购买导致回复过期时切回当前本地下一件。不会把未校验的文本片段直接推给面板。
+
+## 自动验收
+
+0.5.1 在 Windows x64 下通过 197 项隔离测试，涵盖三卡与四卡切换、漂移与部分遮挡、同图标换卡、文字识别异常、四卡推荐、已选栏复核和窄窗布局。另用 11 张选卡画面、3 张非选卡画面离线核对检测结果，包含 [aram-augment-advisor 的公开样本与标注](https://github.com/yimfeng6/aram-augment-advisor/tree/main/tests)。测试图不随版本发布。四卡使用合成布局验证，结果不能推算为真实对局成功率。未运行本版助手、游戏或实机采集。可用以下命令运行同一范围的隔离回归。
+
+选后核对另用三种图标在 18 至 50 像素间的 16 种尺寸验证自动扫描和手动校准。只有候选全部明确时，才在多个可能的编号中比较完整小图标的灰度和梯度。使用 0.91 的最低归一化相关度和 0.055 的最小差距。不同稀有度若对应完全相同的小图标，也需结合本轮候选和既有强化排除歧义。刷新后清除上一组选项的识别缓存。
+
+```powershell
+python -m pytest -q --ignore=tests/test_desktop.py --ignore=tests/test_browser.py --deselect tests/test_collectors.py::test_real_http_and_multitab_websocket
+```
+
+0.4.0 增量验收使用内存传输、模拟客户端、合成画面与隔离的面板组件。未启动助手、游戏或真实采集。测试包含两个独立默认关闭的开关、重复或过期操作、非目标模式、换人目标已失效、权限错误、暂停识别、单张刷新、选后小图标交叉核对、人工纠正、历史清空、跨分辨率校准和置顶小窗布局。已选栏另用 23–42 像素的原生小图标合成 30 个场景。图标坐标与实际国服客户端行为需要在目标电脑验证。
+
+在项目根目录的虚拟环境中安装测试依赖。浏览器回归需要本机已安装 Edge，缺失时只跳过该项。测试使用本地 HTTP、模拟 SSE、模拟显示器和固定数据，不使用真实账号、真实密钥、屏幕捕获或系统输入。
+
+```powershell
+python -m pip install -e ".[test,vision,browser]"
+python -m pytest -q -s tests/test_data_sync.py tests/test_augment_search.py
+python -m pytest -q -s tests/test_build_engine.py
+python -m pytest -q -s tests/test_collectors.py tests/test_browser.py
+python -m pytest -q -s tests/test_components.py tests/test_preferences.py tests/test_draft.py
+python -m pytest -q -s tests/test_client_actions.py tests/test_auto_picks.py
+python -m pytest -q -s tests/test_vision_matcher.py
+python -m pytest -q -s tests/test_ai_coach.py
+python -m pytest -q -s
+```
+
+核心耗时只统计内存检索和规则计算，不含客户端轮询、浏览器绘制和网络等待。图标测试从 PNG 独立合成 30 帧，每帧三张非碰撞卡，含随机平移、缩放、稀有度底色和斜向高光，另测 30 帧无边框颜色、10 帧非卡片，以及全部 242 个图标的候选覆盖。另在 720、900、1080、1440、2160 像素屏幕高度上，分别对有边框、无边框的原始透明边距图标各测 470 次。此测试不能代表真实客户端所有分辨率、界面特效或显示器色彩设置。参谋测试包含一次实际等待 8 秒的超时。
+
+### 本机测量记录
+
+Windows x64、Python 3.12.10、16.24 批次 28 的 0.2.0 版验收中，63 项测试通过，包含桌面版启动与退出测试。0.3.0 的增量检查使用隔离的页面组件、内存请求和模拟对局，不启动桌面应用。窗口置顶通过 WebView2 的同源消息驱动 WinForms 的 `TopMost` 属性，正式版和演示版分别将标记保存到配置目录的 `window.pinned` 和 `demo.pinned`。性能因硬件和后台负载而异。可按上面的命令重新测量。
+
+| 场景 | 实测 |
+| --- | --- |
+| 拼音首字母检索 | 200 次，P95 为 0.063 毫秒 |
+| 动态出装 | 500 次，P95 为 0.047 毫秒 |
+| 锁定、威胁、出装、推送入队和检索 | 250 次，P95 为 0.125 毫秒 |
+| 三卡合成图 | 90/90 首选正确，CPU 均值 6.25 毫秒，耗时 P95 为 6.91 毫秒 |
+| 无边框颜色的三卡合成图 | 90/90 首选正确，CPU 均值 11.46 毫秒 |
+| 保留原始透明边距的单卡测试 | 有边框 468/470，无边框 465/470。全部 940 次均包含正确候选 |
+| 噪声和模拟战斗 | 10 帧中 0 次误报 |
+| 参谋模拟服务 | 20 次相同轮询只发 1 次请求，实际读取超时约 8 秒，最大负载用例的提示词为 1,036 字符 |
+
+浏览器回归使用本机 Edge，检查了选人、对局、切换分段、符文搜索与锁定、图标快捷项、参谋及多种窗口宽度。没有连接实际国服对局、使用真实屏幕录制或调用付费模型。
+
+## 前端与 Windows 打包
+
+前端使用原生 JavaScript 和本地 Tailwind 样式。已提供编译好的 CSS，无需 Node 或联网。若修改工具类，可使用 [Tailwind 独立命令行工具](https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.5) 重新生成。
+
+```powershell
+.\tailwindcss.exe -i web/tailwind.input.css -o web/tailwind.css --minify
+python tools/package_windows.py
+```
+
+第二行只生成源码包，不包含本机数据。运行源码测试前，请先按[首页](../README.md)准备独立数据目录。上述历史样本数量来自当时的数据批次。新批次可能改变排序、卡池与合成画面测试结果。没有数据也可以运行以下发布检查和编译。
+
+## 从干净的检出构建
+
+使用 Windows x64、.NET Framework 4.x 的系统 C# 编译器，以及带 pip 的 Python 3.11 或更高版本。推荐使用 Python 3.12 作为构建解释器。无须安装游戏、启动助手或提供密钥。
+
+```powershell
+python -m unittest tests.test_release
+python tools/build_windows.py
+python tools/verify_release.py
+```
+
+构建脚本验证 [CPython 3.14.11 Windows x64](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.zip) 的 SHA-256，把它展开到新的临时目录。从 PyPI 仅安装 [锁定清单](../tools/windows-requirements.txt) 中的 Windows x64 或纯 Python wheel，每个文件都必须满足版本与摘要。随后验证 [WebView2 SDK 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50)，编译自绘图标生成器及宿主。输出位于 dist。源码、用户配置与运行库分开处理。仅 tools/source-files.txt 中的确切文件名可进入源码包。修改发布文件后须人工更新清单，不能把整个工作区打包。
+
+离线构建可预先将校验过的 python-3.14.11-amd64.zip 和 webview.nupkg 放入 .build，再运行以下命令使用本地 wheel 目录。
+
+```powershell
+python tools/build_windows.py --wheels .build/win-wheels
+```
+
+[GitHub Actions 工作流](../.github/workflows/windows.yml) 只支持手动触发，仓库权限只读。它输出供复核的未签名文件，不执行助手、不上传本机资料、不直接发版。构建带有编译时间、文件时间和程序集标识，因此两次独立编译的字节可能不同。发布校验指向具体构建产物，不宣称逐字节可复现。
+
+单文件版先核对内嵌 ZIP，再解压到用户版本目录。以 ARAM_MAYHEM_HOME 指向用户配置目录，以 ARAM_MAYHEM_DATA 指向版本目录之外的 data。首次下载须经用户确认。校验数据和静态字典后可以离线使用。图标未全部到位时可手动同步。识别索引在本机根据可用图标生成。开发阶段可以指定 ARAM_MAYHEM_DATA 引用已获准使用的缓存，无须将它复制到源码仓库。
+
+测试服务端进程、浏览器或桌面握手会启动相应组件。只检查构建时请执行上面的发布检查，不运行 test_desktop、test_browser 或自检 EXE。关于发版与验签请参阅 [Code signing policy](../CODE_SIGNING.md)。

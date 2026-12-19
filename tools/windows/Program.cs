@@ -1,0 +1,263 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace AramMayhem
+{
+    internal static class Program
+    {
+        internal const string Name = "海克斯大乱斗 · 战术助手";
+        internal static bool Demo, SelfTest;
+        internal static int Port, Result;
+        internal static readonly PilotServer Server = new PilotServer();
+        internal static EventWaitHandle Activate;
+
+        internal static void Open(string path)
+        {
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+            catch (Exception) { MessageBox.Show("无法打开，请检查系统默认应用。", Name); }
+        }
+
+        [STAThread]
+        private static int Main(string[] args)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+#if DEMO
+            Demo = true;
+#endif
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--mock") Demo = true;
+                else if (args[i] == "--self-test") SelfTest = true;
+                else if (args[i] == "--port" && i + 1 < args.Length &&
+                    Int32.TryParse(args[++i], out Port) && Port >= 1024 && Port <= 65535) { }
+                else
+                {
+                    MessageBox.Show("启动参数无效。可用 --mock 模拟对局，或用 --port 指定端口。", Name);
+                    return 2;
+                }
+            }
+            if (SelfTest) Result = 3;
+            string key = @"Local\AramMayhem-" + RuntimeFiles.Identity + (Demo ? "-Demo" : "-Live");
+            if (SelfTest) key += "-Check";
+            bool first;
+            using (Activate = new EventWaitHandle(false, EventResetMode.AutoReset, key + "-Show"))
+            using (Mutex instance = new Mutex(true, key, out first))
+            {
+                if (!first) { Activate.Set(); return SelfTest ? 4 : 0; }
+                AppDomain.CurrentDomain.AssemblyResolve += RuntimeFiles.ResolveWebView;
+                try
+                {
+                    using (MainWindow window = new MainWindow())
+                        Application.Run(window);
+                }
+                catch (Exception)
+                {
+                    if (!SelfTest)
+                        MessageBox.Show("窗口未能启动。请检查运行文件是否完整。", Name,
+                            MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Result = 1;
+                }
+                finally
+                {
+                    Server.Close();
+                    instance.ReleaseMutex();
+                }
+            }
+            return Result;
+        }
+    }
+
+    internal sealed class MainWindow : Form
+    {
+        private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
+        private readonly System.Windows.Forms.Timer activation = new System.Windows.Forms.Timer();
+        private readonly Panel cover = new Panel();
+        private readonly Panel center = new Panel();
+        private readonly Label status = new Label();
+        private readonly Button folder = new Button();
+        private readonly Button browser = new Button();
+        private readonly string caption = Program.Name + " v" +
+            typeof(MainWindow).Assembly.GetName().Version.ToString(3) + (Program.Demo ? "（演示版）" : "");
+        private string address;
+        private bool stopping;
+        private Control panel;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr handle, int attr, ref int value, int size);
+
+        internal MainWindow()
+        {
+            Text = caption + " · 正在启动";
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            BackColor = Color.FromArgb(10, 16, 25);
+            ForeColor = Color.White;
+            Font = new Font("Microsoft YaHei UI", 10f);
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.None;
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            float scale;
+            using (Graphics g = CreateGraphics()) scale = g.DpiX / 96.0f;
+            MinimumSize = new Size(Math.Min(460, work.Width), Math.Min(450, work.Height));
+            Size = new Size(Math.Min((int)(1420 * scale), work.Width - 24),
+                            Math.Min((int)(998 * scale), work.Height - 24));
+            int dark = 1;
+            try { DwmSetWindowAttribute(Handle, 20, ref dark, 4); }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+            cover.Dock = DockStyle.Fill;
+            cover.BackColor = BackColor;
+            Controls.Add(cover);
+            center.Size = new Size((int)(560 * scale), (int)(272 * scale));
+            cover.Controls.Add(center);
+            cover.Resize += delegate { CenterCover(); };
+            CenterCover();
+            var mark = new PictureBox {
+                Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom,
+                Size = new Size((int)(56 * scale), (int)(56 * scale)),
+                Location = new Point((int)(252 * scale), 0)
+            };
+            center.Controls.Add(mark);
+            center.Controls.Add(new Label {
+                Text = "海克斯大乱斗", TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Microsoft YaHei UI", 18f, FontStyle.Bold),
+                Bounds = new Rectangle(0, (int)(66 * scale), center.Width, (int)(48 * scale))
+            });
+            status.Text = "正在启动战术助手…";
+            status.ForeColor = Color.FromArgb(172, 196, 218);
+            status.TextAlign = ContentAlignment.MiddleCenter;
+            status.Bounds = new Rectangle(0, (int)(118 * scale), center.Width, (int)(60 * scale));
+            center.Controls.Add(status);
+            AddButton(folder, "打开配置目录", 125, scale);
+            AddButton(browser, "在浏览器中打开", 287, scale);
+            folder.Click += delegate { Program.Open(RuntimeFiles.Profile); };
+            browser.Click += delegate { if (address != null) Program.Open(address); };
+            activation.Interval = 200;
+            activation.Tick += delegate
+            {
+                if (Program.Activate.WaitOne(0))
+                {
+                    if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                    Show();
+                    BringToFront();
+                    Activate();
+                }
+            };
+            activation.Start();
+            Shown += Start;
+        }
+
+        private void CenterCover()
+        {
+            center.Location = new Point((cover.Width - center.Width) / 2, (cover.Height - center.Height) / 2);
+        }
+
+        private void AddButton(Button button, string text, int left, float scale)
+        {
+            button.Bounds = new Rectangle((int)(left * scale), (int)(198 * scale),
+                (int)(148 * scale), (int)(40 * scale));
+            button.Text = text;
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderColor = Color.FromArgb(42, 88, 87);
+            button.BackColor = Color.FromArgb(22, 49, 53);
+            button.ForeColor = Color.FromArgb(110, 232, 204);
+            button.Cursor = Cursors.Hand;
+            button.Visible = false;
+            center.Controls.Add(button);
+        }
+
+        private void Problem(string message, int code)
+        {
+            if (stopping || IsDisposed) return;
+            Program.Result = code;
+            Text = caption + " · 启动提示";
+            cover.BringToFront();
+            cover.Visible = true;
+            status.Text = message;
+            folder.Visible = Directory.Exists(RuntimeFiles.Profile);
+            browser.Visible = address != null;
+            if (Program.SelfTest) Close();
+        }
+
+        private void ViewFailed()
+        {
+            Problem("无法显示内置面板，请检查 WebView2 运行环境。\n可在浏览器中继续使用，关闭本窗口将停止服务。", 12);
+        }
+
+        private async void Start(object sender, EventArgs args)
+        {
+            CancellationToken token = lifetime.Token;
+            var report = new Progress<string>(delegate(string message)
+            {
+                if (!stopping && address == null) status.Text = message;
+            });
+            try
+            {
+                await Task.Run(() => RuntimeFiles.Prepare(report, token), token);
+                token.ThrowIfCancellationRequested();
+                if (!await DataSetup.EnsureAsync(this, report, token))
+                {
+                    if (!stopping) Close();
+                    return;
+                }
+                token.ThrowIfCancellationRequested();
+                status.Text = "正在加载国服数据…";
+                address = await Program.Server.StartAsync(Program.Demo, Program.Port, token);
+                token.ThrowIfCancellationRequested();
+                Program.Server.Stopped += delegate
+                {
+                    if (!IsHandleCreated || stopping) return;
+                    try
+                    {
+                        BeginInvoke((Action)delegate
+                        {
+                            address = null;
+                            Problem("本地服务已停止，请重新打开助手。", 13);
+                        });
+                    }
+                    catch (InvalidOperationException) { }
+                };
+                status.Text = "正在打开战术面板…";
+                panel = await PanelView.CreateAsync(this, address, Program.Demo, ViewFailed, token);
+                token.ThrowIfCancellationRequested();
+                cover.Visible = false;
+                panel.BringToFront();
+                panel.Focus();
+                Text = caption;
+                Program.Result = 0;
+                if (Program.SelfTest) Close();
+            }
+            catch (OperationCanceledException) { if (!stopping) Problem("启动已取消。", 11); }
+            catch (Exception)
+            {
+                if (stopping) return;
+                if (address != null) ViewFailed();
+                else if (RuntimeFiles.Root == null)
+                    Problem("离线组件准备失败。请检查文件完整性、磁盘空间和写入权限。", 10);
+                else
+                    Problem("本地服务未能启动，请检查端口和配置目录里的 settings.json。", 11);
+            }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            stopping = true;
+            lifetime.Cancel();
+            activation.Stop();
+            if (panel != null) panel.Dispose();
+            base.OnFormClosing(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { activation.Dispose(); lifetime.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+}
