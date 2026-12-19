@@ -7,8 +7,8 @@
   let busy = false, confirmClear = false;
   let reading = null;
   const statusLabels = {
-    off:"海克斯识别", waiting:"等待对局", active:"识别中", paused:"游戏不在前台",
-    unavailable:"识别不可用", mock:"模拟识别", loading:"正在载入图标"
+    off:"海克斯识别", waiting:"等待对局", active:"识别中", panel:"识别中 · 助手前台",
+    mock:"模拟识别", loading:"正在载入图标"
   };
   function ocrHint(status) {
     const target = $("ocr-status");
@@ -25,9 +25,14 @@
   function renderVision(data) {
     const v = data?.vision || {};
     const iconOnly = ["missing","unavailable"].includes(v.ocr_status);
-    $("vision-status").textContent = iconOnly && v.status==="active" ?
+    const issue = visionIssues[v.status];
+    const reading = ["active","panel"].includes(v.status);
+    $("vision-status").textContent = iconOnly && reading ?
       "识别中 · 仅图标" : v.status==="active" && v.auto_record ?
-      "识别中 · 自动记录" : statusLabels[v.status] || "海克斯识别";
+      "识别中 · 自动记录" : issue?.[0] || statusLabels[v.status] || "海克斯识别";
+    $("vision-status").title = issue?.[1] || (v.status==="panel" ?
+      "正在识别可见卡片，切回游戏后核对已选图标" : "海克斯识别设置");
+    setNotice("vision-issue",issue?.[1]);
     $("vision-status").dataset.mode = v.status || "off";
     $("record-warning").hidden = !v.record_warning;
     if (profile) ocrHint(v.ocr_status);

@@ -236,6 +236,7 @@ async def test_synthetic_worker_to_score_to_auto_history(db, pilot, monkeypatch)
     import mss
 
     from backend.vision_matcher import card_watcher
+    from backend.vision_matcher.window_guard import View
 
     # This is a synthetic desktop, with the game on the monitor left of main.
     monitor = {"width": 1920, "height": 1080, "left": -1920, "top": 0}
@@ -288,7 +289,9 @@ async def test_synthetic_worker_to_score_to_auto_history(db, pilot, monkeypatch)
 
     monkeypatch.setattr(card_watcher, "enable_dpi_awareness", lambda: None)
     monkeypatch.setattr(
-        card_watcher, "game_foreground", lambda display: display == monitor and in_front
+        card_watcher,
+        "capture_view",
+        lambda display: View("active", 3) if display == monitor and in_front else View("paused"),
     )
     monkeypatch.setattr(mss, "MSS", TestMonitor)
     monkeypatch.setattr(ROIProfile, "load", lambda: roi)

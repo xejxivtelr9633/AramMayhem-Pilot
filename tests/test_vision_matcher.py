@@ -412,6 +412,7 @@ async def test_worker_limits_legacy_fallback_to_calibrated_positions(db, index, 
 
     from backend.vision_matcher import card_watcher
     from backend.vision_matcher.card_layout import offer_band
+    from backend.vision_matcher.window_guard import View
 
     frame, keys = make_frames(index, db, 909, n=1)[0]
     boxes = PROFILE.regions(256, 128)
@@ -441,7 +442,7 @@ async def test_worker_limits_legacy_fallback_to_calibrated_positions(db, index, 
     monkeypatch.setattr(card_watcher, "enable_dpi_awareness", lambda: None)
     from dataclasses import replace
 
-    monkeypatch.setattr(card_watcher, "game_foreground", lambda monitor: True)
+    monkeypatch.setattr(card_watcher, "capture_view", lambda monitor: View("active", 3))
     monkeypatch.setattr(card_watcher.ROIProfile, "load", lambda: replace(PROFILE, calibrated=True))
     monkeypatch.setattr(mss, "MSS", SimulatedDisplay)
     queue = asyncio.Queue()

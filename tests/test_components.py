@@ -45,7 +45,7 @@ async def component():
             '<button id="open-settings"></button><button id="profile-folder" hidden></button>'
             f'<main class="shell">{syncing}</div>{release}</aside>{draft}<div id="sample-cards" hidden>{augments}</section></div></main></body></html>'
         )
-        await page.add_script_tag(content=part(source, "const $ =", "function setNotice("))
+        await page.add_script_tag(content=part(source, "const $ =", "function toast("))
         await page.add_script_tag(content=part(source, "function art(", "async function jsonAPI("))
         await page.add_script_tag(
             content=part(source, "function paintSync(", "function paintContext(")
@@ -433,6 +433,37 @@ async def test_cancel_provider_test_and_save_immediately(component):
         "canceled === 1 && sent.length === 1 && sent[0][0]==='/api/coach/settings'"
     )
     assert await page.is_hidden("#coach-settings")
+
+
+async def test_vision_pause_reasons_and_panel_focus_in_both_views(component):
+    page = component
+    await page.evaluate("""() => {
+        state.champion={name:"卡蜜尔",id:"164"};
+        state.phase="IN_GAME";
+        state.build={champion:state.champion,threat:{ratio_ad:0.5}};
+        state.selected=[null,null,null,null];
+        $('mini').onclick();
+    }""")
+    for status, label, help_text in (
+        ("display", "检查显示器", "显示器"),
+        ("permission", "无法核对游戏窗口", "运行权限"),
+        ("paused", "识别暂停", "切回游戏"),
+        ("covered", "请移开助手", "小窗"),
+        ("panel", "识别中", ""),
+        ("active", "识别中", ""),
+    ):
+        await page.evaluate(
+            """status => {
+            state.vision={enabled:true,status};
+            document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+        }""",
+            status,
+        )
+        assert label in await page.text_content("#vision-status")
+        assert label in await page.text_content("#mini-title")
+        assert help_text in await page.text_content("#mini-offers")
+        assert help_text in await page.text_content("#vision-issue")
+        assert await page.evaluate("$('vision-issue').hidden") is (not help_text)
 
 
 async def test_vision_stuck_history_does_not_block_saving_or_reopening(component):

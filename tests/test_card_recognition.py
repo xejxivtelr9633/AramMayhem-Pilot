@@ -16,6 +16,7 @@ from backend.vision_matcher.card_layout import locate, offer_band, shard_row
 from backend.vision_matcher.card_watcher import CardWatcher
 from backend.vision_matcher.icon_indexer import IconIndex
 from backend.vision_matcher.template_matcher import Hit, TemplateMatcher
+from backend.vision_matcher.window_guard import Rect, View
 from backend.vision_matcher.windows_titles import (
     ANVIL,
     NativeReader,
@@ -207,6 +208,66 @@ def test_broken_border_preserves_positions_without_inventing_a_card(db, count, o
     assert len(locate(crop(image), 1080)) < count
 
 
+@pytest.mark.parametrize("count,side", [(3, 0), (3, 2), (4, 0), (4, 3)])
+def test_side_panel_over_one_edge_keeps_row_and_shared_candidates(db, matcher, count, side):
+    # Reproduce the proportions of a 2560x1440 borderless game with a panel
+    # overlapping the outer 27% of the leftmost frame. No captured pixels.
+    ids = ("2098", "1349", "2005", "1077")[:count]
+    image = scene(db, ids)
+    center = round(960 + (side - (count - 1) / 2) * 368)
+    covered = slice(None, center - 73) if side == 0 else slice(center + 73, None)
+    image[:626, covered] = 18
+    frame = crop(image)
+    faces = locate(frame, 1080)
+    assert len(faces) == count
+    assert abs(faces[side].x - (center - 107)) < 4
+    reader = CardWatcher(matcher)
+    assert not any(reader.process_band(frame, 1080))
+    hits = reader.process_band(frame, 1080)
+    assert all(hit and key in hit.candidates for key, hit in zip(ids, hits, strict=True))
+    # A single bright line next to a dark rectangle is insufficient evidence.
+    image[165:220, center - 164 : center + 164] = 16
+    image[690:750, center - 164 : center + 164] = 16
+    assert len(locate(crop(image), 1080)) < count
+
+
+@pytest.mark.parametrize("count,side", [(3, 0), (3, 2), (4, 0), (4, 3)])
+def test_panel_over_whole_card_leaves_only_that_position_blank(db, matcher, count, side):
+    keys = KEYS[:count]
+    center = round(960 + (side - (count - 1) / 2) * 368)
+    overlay = Rect(0, 0, center + 166, 792) if not side else Rect(center - 166, 0, 1920, 792)
+    view = View("panel", 12, overlay)
+    box = offer_band({"width": 1920, "height": 1080, "left": 0, "top": 0})
+    visible = crop(scene(db, keys))
+    masked = view.mask(visible.copy(), box)
+    reader = CardWatcher(matcher)
+    assert not any(reader.process_band(visible, 1080))
+    assert all(reader.process_band(visible, 1080))
+    for _ in range(3):
+        hits = reader.process_band(masked, 1080, cover=view.cover(box))
+        assert len(hits) == count and hits[side] is None
+        assert all(hit and keys[n] in hit.candidates for n, hit in enumerate(hits) if n != side)
+    assert reader.process_band(visible, 1080)[side] is None
+    assert all(reader.process_band(visible, 1080))
+    blank = np.full_like(masked, 18)
+    assert reader.process_band(blank, 1080, cover=view.cover(box)) is None
+
+
+@pytest.mark.parametrize("right", [569, 584, 711, 831, 866, 899])
+def test_sliding_panel_cannot_erase_the_other_two_visible_choices(db, matcher, right):
+    box = offer_band({"width": 1920, "height": 1080, "left": 0, "top": 0})
+    view = View("panel", 12, Rect(0, 0, right, 626))
+    keys = ("2098", "1349", "2005")
+    masked = view.mask(crop(scene(db, keys)), box)
+    reader = CardWatcher(matcher)
+    for _ in range(2):
+        hits = reader.process_band(masked, 1080, cover=view.cover(box))
+    assert hits and len(hits) == 3 and hits[0] is None
+    assert keys[1] in hits[1].candidates and keys[2] in hits[2].candidates
+    masked[:, : 1142 - box["left"]] = 18
+    assert reader.process_band(masked, 1080, cover=view.cover(box)) is None
+
+
 def test_repeated_icons_with_new_titles_invalidate_only_the_rerolled_card(db, matcher):
     fake = FakeWindows(["更万用的瞄准镜", "狙神飞星"])
     ocr = WindowsTitles(db, factory=lambda: fake)
@@ -248,6 +309,29 @@ def test_windows_reader_only_sees_title_strips_and_recovers_missing_art(db, matc
         assert titles.status == "ready"
         assert [h.candidates for h in hits] == [(k,) for k in KEYS]
         assert {index for index, h in enumerate(hits) if h.score == 1.0} == {0, 1, 3}
+    finally:
+        titles.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="需要 Windows 自带简体中文识别")
+def test_windows_resolves_ambiguous_prismatic_row_under_panel(db, matcher):
+    pytest.importorskip("winrt.windows.media.ocr")
+    try:
+        probe = NativeReader()
+    except NoChineseLanguage:
+        pytest.skip("未安装简体中文文字识别")
+    probe.close()
+    keys = ("2098", "1349", "2005")
+    box = offer_band({"width": 1920, "height": 1080, "left": 0, "top": 0})
+    view = View("panel", 12, Rect(15, 0, 520, 626))
+    image = view.mask(crop(scene(db, keys, text=True)), box)
+    titles = WindowsTitles(db)
+    try:
+        watcher = CardWatcher(matcher, titles)
+        assert not any(watcher.process_band(image, 1080, cover=view.cover(box)))
+        hits = watcher.process_band(image, 1080, cover=view.cover(box))
+        assert titles.status == "ready"
+        assert [hit.candidates for hit in hits] == [(key,) for key in keys]
     finally:
         titles.close()
 

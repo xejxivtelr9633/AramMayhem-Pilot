@@ -219,7 +219,7 @@ namespace AramMayhem
                 token.ThrowIfCancellationRequested();
                 status.Text = "正在加载国服数据…";
                 dataProgress.Visible = false;
-                address = await Program.Server.StartAsync(Program.Demo, Program.Port, token);
+                address = await Program.Server.StartAsync(Program.Demo, Program.Port, Handle, token);
                 token.ThrowIfCancellationRequested();
                 Program.Server.Stopped += delegate
                 {

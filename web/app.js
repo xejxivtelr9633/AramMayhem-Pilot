@@ -37,6 +37,13 @@ const clock = s => [Math.floor(s/60), s%60].map(n=>String(n).padStart(2,"0")).jo
 const samples = n => n >= 10000 ? (n/10000).toFixed(1) + " 万场" : n.toLocaleString("zh-CN") + " 场";
 const rarityNames = {Silver:"银色", Gold:"金色", Prismatic:"棱彩"};
 const tierNames = {all:"全体", casual:"娱乐", mid:"中分", high:"前 5%"};
+const visionIssues = {
+  paused: ["识别暂停","切回游戏以继续识别"],
+  display: ["检查显示器","请在设置中选择游戏所在的显示器，使用无边框模式"],
+  permission: ["无法核对游戏窗口","请检查游戏平台与助手的运行权限是否一致"],
+  covered: ["请移开助手","切换到小窗，让至少两张卡的图标和名称露出来"],
+  unavailable: ["识别不可用","请检查本地图标和显示器设置"]
+};
 let state, revision = -1, rarity = "", catalog = [], byID = {}, assets = {};
 let catalogKey = "", assetsKey = "", renderedKey = "", pendingKey = "", toastTimer, requestID = 0;
 function setNotice(id, message) {
@@ -429,7 +436,8 @@ function paintOffers(offers, reviewing) {
   const recognized = offers.some(group=>group.length);
   if (!recognized) { $("quick-mount").replaceChildren(); return; }
   const active = offers.filter(group=>group.length===1 && group[0].best).length;
-  const title = reviewing ? "等待确认已选项" : "当前海克斯";
+  const partial = offers.some(group=>!group.length);
+  const title = reviewing ? "等待确认已选项" : partial ? "已识别的海克斯" : "当前海克斯";
   const hint = reviewing ? "未识别到已选图标时，可点击补记" :
     state.vision?.auto_record ? "请在游戏内选择，确认图标后自动记录" : "在游戏内选好后，点击这里记录";
   $("quick-mount").innerHTML = `<section class="quick">
@@ -453,7 +461,7 @@ function paintOffers(offers, reviewing) {
       }).join("");
       return `<div class="quick-list ${best?"best":""} ${ambiguous?"collided":""}">
         <div class="quick-order"><small>第 ${i+1} 张</small><b>${label}</b></div>
-        <div class="offer-rows">${rows||'<span class="waiting">等待图标稳定</span>'}</div></div>`;
+        <div class="offer-rows">${rows||'<span class="waiting">等待识别，请露出图标和卡名</span>'}</div></div>`;
     }).join("")}</div>
     <p class="score-note">推荐值满分 100，综合英雄样本、流派、已购装备、已选强化和敌方威胁。相似图标需手动确认。</p>
   </section>`;
@@ -591,8 +599,9 @@ if (window.chrome?.webview?.postMessage) {
     }
     const next = state.build.next_item;
     const v = state.vision || {};
-    const title = state.reviewing ? "核对已选" : v.status==="paused" ? "识别暂停" :
-      v.status==="unavailable" ? "识别不可用" : v.auto_record ? "自动记录" : v.enabled ? "识别中" : "手动记录";
+    const issue = visionIssues[v.status];
+    const title = issue?.[0] || (state.reviewing ? "核对已选" : v.status==="panel" ? "识别中" :
+      v.auto_record ? "自动记录" : v.enabled ? "识别中" : "手动记录");
     $("mini-title").textContent = state.champion.name + " · " +
       (state.style?.locked ? state.style.name + " · " : "") + title;
     $("mini-title").title = $("mini-title").textContent;
@@ -628,9 +637,9 @@ if (window.chrome?.webview?.postMessage) {
       </button>`;
     }).join("") :
       `<button type="button" data-check-vision>
-        <b>${!v.enabled?"开启海克斯识别":v.status==="paused"?"切回游戏后继续识别":
-            v.status==="unavailable"?"识别不可用":v.status==="loading"?"正在载入图标":"等待海克斯选项"}</b>
-        <small>${v.enabled?"检查显示器与图标位置":"点击设置"}</small></button>`;
+        <b>${issue?.[0] || (!v.enabled?"开启海克斯识别":
+            v.status==="loading"?"正在载入图标":"等待海克斯选项")}</b>
+        <small>${issue?.[1] || (v.enabled?"检查显示器与图标位置":"点击设置")}</small></button>`;
     $("mini-picks").innerHTML = state.selected.map((id,i) => {
       const card = byID[id];
       return card ? `<span title="${escapeHTML(card.name)}">${art("augments",card)}

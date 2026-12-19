@@ -1,23 +1,21 @@
-"""Foreground-only offer recognition and opt-in verification in the equipped HUD."""
+"""Visible game offer recognition and opt-in verification in the equipped HUD."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import ctypes
-import sys
 import threading
 import time
 
 import cv2
 import numpy as np
-import psutil
 
 from backend.vision_matcher.card_layout import locate, offer_band, shard_row
 from backend.vision_matcher.equipped import EquippedReader, lower_hud
 from backend.vision_matcher.icon_indexer import IconIndex, get_index
 from backend.vision_matcher.roi_locator import ROIProfile, enable_dpi_awareness
 from backend.vision_matcher.template_matcher import MIN_SCORE, Hit, TemplateMatcher
+from backend.vision_matcher.window_guard import View, capture_view
 from backend.vision_matcher.windows_titles import ANVIL, WindowsTitles, title_gray, title_key
 
 
@@ -25,37 +23,59 @@ def fps(level: int) -> int:
     return 3 if any(abs(level - n) <= 1 for n in (1, 3, 7, 11, 15)) else 1
 
 
-def game_foreground(monitor=None) -> bool:
-    """Do not inspect another application when the user switches windows."""
-    if sys.platform != "win32":
-        return False
-    try:
-        user = ctypes.windll.user32
-        user.GetForegroundWindow.restype = ctypes.c_void_p
-        window = ctypes.c_void_p(user.GetForegroundWindow())
-        if not window:
-            return False
-        pid = ctypes.c_ulong()
-        user.GetWindowThreadProcessId(window, ctypes.byref(pid))
-        if not pid.value or psutil.Process(pid.value).name().casefold() != "league of legends.exe":
-            return False
-        if monitor:
-            from ctypes.wintypes import RECT
+class _ViewChanged(Exception):
+    """The game, visible panel or foreground changed during a capture."""
 
-            rect = RECT()
-            if not user.GetWindowRect(window, ctypes.byref(rect)):
-                return False
-            # Do not read another monitor when the user's display number is wrong.
-            region = offer_band(monitor)
-            return (
-                rect.left <= region["left"]
-                and rect.right >= region["left"] + region["width"]
-                and rect.top <= region["top"]
-                and rect.bottom >= region["top"] + region["height"]
-            )
-        return True
-    except (AttributeError, OSError, psutil.Error):
-        return False
+
+class _Frame:
+    def __init__(self, capture, monitor, view):
+        self.capture = capture
+        self.monitor = monitor
+        self.view = view
+
+    def verify(self):
+        if capture_view(self.monitor) != self.view:
+            raise _ViewChanged
+
+    def grab(self, region):
+        self.verify()
+        pixels = np.asarray(self.capture.grab(region))
+        # Discard a racing Alt+Tab before any text can reach Windows OCR.
+        self.verify()
+        return self.view.mask(pixels, region)
+
+    def offers(self, watcher, band, boxes):
+        hits = watcher.process_band(
+            self.grab(band), self.monitor["height"], cover=self.view.cover(band)
+        )
+        if hits is None:
+            # A calibration may point outside the verified band. It is only
+            # eligible while the game itself has focus and never uses OCR.
+            if boxes and self.view.status == "active":
+                hits = watcher.process([self.grab(box) for box in boxes])
+            else:
+                watcher.reset()
+                hits = []
+        self.verify()
+        return [list(v.candidates) if v else [] for v in hits] if any(hits) else []
+
+    def picks(self, reader, groups, sockets, taken):
+        if self.view.status == "panel":
+            # Remember the visible choices for later verification, but never
+            # interpret panel occlusion as a selection or scan the HUD here.
+            if groups:
+                reader.observe(groups, time.monotonic())
+            else:
+                reader.pause()
+            return []
+        reader.observe(groups, time.monotonic())
+        if reader.absent < 2 or len(taken) >= 4:
+            return []
+        if sockets:
+            return reader.read_slots([self.grab(box) for box in sockets], taken)
+        if reader.options:
+            return reader.scan(self.grab(lower_hud(self.monitor)), taken)
+        return []
 
 
 def dhash(image: np.ndarray) -> int:
@@ -78,14 +98,16 @@ class CardWatcher:
         self.confirmed: list[Hit | None] = [None] * count
         self.shards = [False] * count
 
-    def process_band(self, band, height):
-        row = locate(band, height)
+    def process_band(self, band, height, *, cover=None):
+        row = locate(band, height, cover=cover)
         if not row:
             return None
         if shard_row(band, row):
             self.reset()
             return []
-        icons, titles = zip(*(face.crops(band) for face in row), strict=True)
+        icons, titles = zip(
+            *((None, None) if face.hidden else face.crops(band) for face in row), strict=True
+        )
         return self.process(icons, titles)
 
     def process(self, slots, names=None) -> list[Hit | None]:
@@ -95,6 +117,10 @@ class CardWatcher:
         if count != len(self.hashes):
             self.reset(count)
         for n, crop in enumerate(slots):
+            if crop is None:
+                self.hashes[n] = self.keys[n] = self.matches[n] = None
+                self.shards[n] = False
+                continue
             value = dhash(crop)
             gray = title_gray(names[n]) if names is not None else None
             key = title_key(gray) if gray is not None else None
@@ -178,6 +204,9 @@ class ScreenWorker:
             last = []
             last_match = last_status = None
             with MSS() as capture:
+                if profile.monitor >= len(capture.monitors):
+                    self.deliver(self.on_status, "display", None)
+                    return
                 monitor = capture.monitors[profile.monitor]
                 band = offer_band(monitor)
                 # Manual coordinates may be from another aspect ratio. A stale
@@ -197,66 +226,41 @@ class ScreenWorker:
                         if reader:
                             reader.reset()
                         last, last_match = [], match
-                    active = bool(level and game_foreground(monitor))
-                    status = "active" if active else "paused" if level else "waiting"
-                    resuming = bool(active and last and last_status == "paused")
-                    if status != last_status:
-                        self.deliver(self.on_status, status, None)
-                        last_status = status
-                    if active:
-                        image = np.asarray(capture.grab(band))
-                        hits = watcher.process_band(image, monitor["height"])
-                        if hits is None:
-                            # Keep old manual placements usable without scanning arbitrary
-                            # text. In the absence of a face, never pass pixels to OCR.
-                            if boxes:
-                                hits = watcher.process(
-                                    [np.asarray(capture.grab(box)) for box in boxes]
-                                )
-                            else:
-                                watcher.reset()
-                                hits = []
-                        del image
-                        if (
-                            self.stop.is_set()
-                            or match != self.match
-                            or not game_foreground(monitor)
-                        ):
-                            watcher.reset()
-                            continue
-                        current = (
-                            [list(v.candidates) if v else [] for v in hits] if any(hits) else []
-                        )
-                        if resuming:
-                            # The first fresh frame only primes the two-frame gate.
-                            current = last
-                        elif reader:
-                            reader.observe(current, time.monotonic())
-                            picked = []
-                            if reader.absent >= 2 and len(self.taken) < 4:
-                                if sockets:
-                                    equipped = [np.asarray(capture.grab(box)) for box in sockets]
-                                    picked = reader.read_slots(equipped, self.taken)
-                                elif reader.options:
-                                    strip = np.asarray(capture.grab(lower_hud(monitor)))
-                                    picked = reader.scan(strip, self.taken)
-                            if picked:
+                    view = capture_view(monitor) if level else View("waiting")
+                    resuming = bool(view.active and last and last_status not in ("active", "panel"))
+                    if view.status != last_status:
+                        self.deliver(self.on_status, view.status, None)
+                        last_status = view.status
+                    if view.active:
+                        frame = _Frame(capture, monitor, view)
+                        try:
+                            current = frame.offers(watcher, band, boxes)
+                            if self.stop.is_set() or match != self.match or not self.level:
+                                raise _ViewChanged
+                            if resuming or (view.status == "panel" and not current):
+                                current = last
+                            if reader and (
+                                picked := frame.picks(reader, current, sockets, self.taken)
+                            ):
                                 self.deliver(self.on_pick, picked, match)
+                        except _ViewChanged:
+                            watcher.reset()
+                            if reader:
+                                reader.pause()
+                            last_status = None
+                            self.stop.wait(0.1)
+                            continue
                     else:
                         watcher.reset()
                         if reader:
-                            reader.streak.clear()
-                            reader.track = None
-                            reader.absent = 0
-                        # Keep the buttons clickable when the user focuses the pilot.
-                        # A focus change is not evidence of a pick.
+                            reader.pause()
                         current = last if level else []
                     if current != last:
                         self.deliver(self.on_change, current, match)
                         last = current
                     tracking = reader and reader.options and reader.absent > 0
                     rate = 3 if tracking or last or any(watcher.matches) else fps(level)
-                    self.stop.wait(1 / rate if active else 0.5)
+                    self.stop.wait(1 / rate if view.active else 0.5)
         except Exception:  # noqa: BLE001 - isolate optional capture backend and driver failures
             # Capture or package unavailable: leave the manual controls untouched.
             if not self.stop.is_set():

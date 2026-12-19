@@ -53,6 +53,12 @@ class EquippedReader:
         self.cached = {}
         self.track = None
 
+    def pause(self):
+        """Keep the last candidates, never a partial confirmation or pick."""
+        self.streak.clear()
+        self.track = None
+        self.absent = 0
+
     def observe(self, groups, now: float):
         if groups:
             options = tuple(tuple(group) for group in groups)
@@ -60,9 +66,7 @@ class EquippedReader:
                 self.cached.clear()
             self.options = options
             self.until = now + FOLLOW_SECONDS
-            self.absent = 0
-            self.streak.clear()
-            self.track = None
+            self.pause()
             return
         self.absent += 1
         if now > self.until:

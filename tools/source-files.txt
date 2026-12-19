@@ -48,6 +48,7 @@ backend/vision_matcher/equipped.py
 backend/vision_matcher/icon_indexer.py
 backend/vision_matcher/roi_locator.py
 backend/vision_matcher/template_matcher.py
+backend/vision_matcher/window_guard.py
 backend/vision_matcher/windows_titles.py
 config/roi_profile.json
 config/rules_tags.json
@@ -88,6 +89,7 @@ tests/test_rust_engine.py
 tests/test_sync_progress.py
 tests/test_updates.py
 tests/test_vision_matcher.py
+tests/test_window_guard.py
 tests/test_window_opacity.py
 tools/__init__.py
 tools/benchmark_engine.py

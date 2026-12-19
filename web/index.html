@@ -231,7 +231,7 @@
     <section id="vision-section" aria-label="海克斯识别设置" hidden>
       <fieldset id="vision-fields" disabled>
         <label class="setting-switch">
-          <span><b>识别海克斯选项</b><small>无边框模式下，自动定位三张或四张卡片，按原顺序显示推荐分。</small></span>
+          <span><b>识别海克斯选项</b><small>使用无边框模式。游戏或助手在前台时识别可见卡片，切到其他程序时暂停。</small></span>
           <input type="checkbox" id="vision-on" role="switch">
         </label>
         <label class="setting-switch">
@@ -246,9 +246,10 @@
         <label class="monitor-control">游戏显示器编号
           <input type="number" min="1" max="16" step="1" id="monitor-id" value="1">
         </label>
+        <p id="vision-issue" class="api-hint" role="status" hidden></p>
         <section class="calibration-box">
           <h3>用截图校准 <small>可选</small></h3>
-          <p class="api-hint">请先核对显示器编号，避免遮住卡框和标题。自动定位失败时可用三卡截图校准备用位置。只保存坐标和尺寸。</p>
+          <p class="api-hint">请露出卡片图标和名称，遮挡时可切到小窗。切回游戏后才会核对已选图标。备用校准只保存坐标和尺寸。</p>
           <div class="cal-row">
             <div><b>三卡备用位置</b><small id="cards-profile"></small></div>
             <button type="button" class="button" data-calibrate="cards">选择截图</button>

@@ -231,8 +231,9 @@ h2 svg {width:21px;height:21px}
 #vision-status {padding:4px 8px;border:1px solid #31455e;background:#192638;
   color:#bdcfe2;border-radius:7px;font-size:12px}
 #vision-status:hover {border-color:#4b7a97}
-#vision-status[data-mode=active] {color:var(--mint);background:#183535;border-color:#285852}
-#vision-status[data-mode=unavailable],#record-warning {color:#ffc181}
+#vision-status:is([data-mode=active],[data-mode=panel]) {color:var(--mint);background:#183535;border-color:#285852}
+#vision-status:is([data-mode=unavailable],[data-mode=permission],[data-mode=display],[data-mode=covered]),
+#vision-issue,#record-warning {color:#ffc181}
 #record-warning {margin-top:12px}
 @media(max-width:1160px) and (min-width:851px),(max-width:640px) {
   #selection-hint {display:none}

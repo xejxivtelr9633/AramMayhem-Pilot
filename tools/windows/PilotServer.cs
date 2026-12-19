@@ -15,7 +15,7 @@ namespace AramMayhem
         private bool started;
         internal event Action Stopped;
 
-        internal async Task<string> StartAsync(bool demo, int port, CancellationToken token)
+        internal async Task<string> StartAsync(bool demo, int port, IntPtr panel, CancellationToken token)
         {
             string arguments = "-B -X utf8 -m backend.main --desktop";
             if (demo) arguments += " --mock";
@@ -35,6 +35,8 @@ namespace AramMayhem
             };
             info.EnvironmentVariables["ARAM_MAYHEM_HOME"] = RuntimeFiles.Profile;
             info.EnvironmentVariables["ARAM_MAYHEM_DATA"] = DataSetup.Folder;
+            info.EnvironmentVariables["ARAM_MAYHEM_PANEL_HWND"] =
+                panel.ToInt64().ToString(CultureInfo.InvariantCulture);
             child.StartInfo = info;
             child.EnableRaisingEvents = true;
             child.OutputDataReceived += delegate(object sender, DataReceivedEventArgs args)

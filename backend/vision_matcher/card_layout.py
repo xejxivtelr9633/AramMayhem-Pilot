@@ -28,6 +28,7 @@ class Face:
     x: float
     top: float
     height: float
+    hidden: bool = False
 
     def crops(self, band: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         h = self.height
@@ -71,7 +72,7 @@ def _faces(gray: np.ndarray, scale: float, height: int) -> list[Face]:
 
 
 def _partly_visible(gray, scale, face):
-    """Verify both side rails and the dark fill if a top/bottom edge is hidden."""
+    """Keep a broken contour only when the remaining edges corroborate it."""
     x, y, h = face.x * scale, face.top * scale, face.height * scale
     rows = gray[round(y + 0.33 * h) : round(y + 0.87 * h)]
     if not len(rows):
@@ -79,15 +80,68 @@ def _partly_visible(gray, scale, face):
     fill = rows[:, round(x - 0.24 * h) : round(x + 0.24 * h)]
     if (fill < 70).mean() < 0.67:
         return False
+    rails = 0
     for sign in (-1, 1):
         edge = x + sign * 0.31 * h
         rail = rows[:, round(edge - 0.032 * h) : round(edge + 0.032 * h)]
-        if not rail.size or rail.mean(axis=0).max() < 81:
+        if rail.size and rail.mean(axis=0).max() >= 81:
+            rails += 1
+    if rails != 1:
+        return rails == 2
+    # A pinned panel may hide a side of the frame but leave the icon and
+    # title intact. In this case require *both* horizontal trims, each with
+    # a majority of bright pixels across the centre, at the predicted height.
+    for start, stop in ((-0.085, 0.015), (0.985, 1.085)):
+        trim = gray[
+            max(0, round(y + start * h)) : round(y + stop * h),
+            round(x - 0.21 * h) : round(x + 0.21 * h),
+        ]
+        if not trim.size or np.count_nonzero((trim > 105).mean(axis=1) >= 0.62) < 2:
             return False
     return True
 
 
-def locate(band: np.ndarray, display_height: int) -> list[Face]:
+def _panel_row(gray, scale, width, faces, cover):
+    """Restore only a centred row with a known obstruction and two visible faces.
+
+    The panel may hide a complete card *and* cut into the next outline. Use
+    a complete face as a ruler, then independently verify every other position.
+    The stock layout has a 490 px pitch per 640 px of inner card height.
+    """
+    for anchor in faces:
+        h, y = anchor.height, anchor.top
+        for count in (4, 3):
+            pitch = h * 490 / 640
+            start = (width - (count - 1) * pitch) / 2
+            if start < 0.35 * h:
+                continue
+            positions = [start + i * pitch for i in range(count)]
+            if min(abs(x - anchor.x) for x in positions) > 0.035 * h:
+                continue
+            row = []
+            for x in positions:
+                face = Face(x, y, h)
+                if abs(x - anchor.x) < 0.035 * h:
+                    row.append(anchor)
+                elif (
+                    cover.left < x + 0.06 * h
+                    and cover.right > x - 0.06 * h
+                    and cover.top <= y + 0.195 * h
+                    and cover.bottom >= y + 0.47 * h
+                ):
+                    # The central part of both icon and title is obstructed.
+                    # Keep the order but never match or OCR this position.
+                    row.append(Face(x, y, h, hidden=True))
+                elif _partly_visible(gray, scale, face):
+                    row.append(face)
+                else:
+                    break
+            if len(row) == count and 2 <= sum(not face.hidden for face in row) < count:
+                return row
+    return []
+
+
+def locate(band: np.ndarray, display_height: int, *, cover=None) -> list[Face]:
     """Only accept a geometrically consistent row. Positions scale with height."""
     if not band.size or display_height < 240:
         return []
@@ -95,6 +149,12 @@ def locate(band: np.ndarray, display_height: int) -> list[Face]:
     small = cv2.resize(band, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
     gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
     faces = _faces(gray, scale, round(display_height * scale))
+    if (
+        cover
+        and 1 <= len(faces) < 4
+        and (row := _panel_row(gray, scale, band.shape[1], faces, cover))
+    ):
+        return row
     if not 2 <= len(faces) <= 8:
         return []
     for count in (4, 3):
@@ -134,6 +194,8 @@ def shard_row(band: np.ndarray, row: list[Face]) -> bool:
     Adjacent short augment badges have a gap between them.
     """
     for face in row:
+        if face.hidden:
+            continue
         x, y, h = face.x, face.top, face.height
         tag = band[
             round(y + 0.510 * h) : round(y + 0.539 * h),
