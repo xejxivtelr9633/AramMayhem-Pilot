@@ -7,9 +7,10 @@ import zipfile
 from pathlib import Path
 
 if __package__:
+    from . import build_native, windows_host
     from . import package_windows as package
-    from . import windows_host
 else:
+    import build_native
     import package_windows as package
     import windows_host
 
@@ -34,7 +35,10 @@ def verify_zip(file: Path, source: bool):
             parts = name.lower().split("/")
             require(".." not in parts and ":" not in name and "\\" not in name, "路径不安全")
             require(parts[0] not in {"data", "records", ".git", ".build", "dist"}, "含本地内容")
-            require(not name.lower().endswith((".npz", ".pfx", ".p12")), "意外的缓存或证书")
+            require(
+                not name.lower().endswith((".npz", ".pfx", ".p12", ".jsonl")),
+                "意外的缓存、录制记录或证书",
+            )
             require(
                 not any(p.startswith(".env") for p in parts) or name == ".env.example",
                 "含环境配置",
@@ -59,7 +63,11 @@ def verify_zip(file: Path, source: bool):
             else:
                 require(
                     not source
-                    and (parts[0] in {"runtime", "desktop"} or name in windows_host.NAMES),
+                    and (
+                        parts[0] in {"runtime", "desktop"}
+                        or name in windows_host.NAMES
+                        or name == build_native.EXTENSION
+                    ),
                     "存在未列入清单的文件",
                 )
         if not source:
@@ -70,9 +78,19 @@ def verify_zip(file: Path, source: bool):
                     "runtime/LICENSE.txt",
                     "runtime/python314._pth",
                     "runtime/python.exe",
+                    "runtime/python3.dll",
+                    build_native.EXTENSION,
+                    build_native.LICENSES,
+                    build_native.COPYRIGHT,
                 }
                 <= names,
                 "缺少运行时或许可",
+            )
+            build_native.check_binary(archive.read(PREFIX + build_native.EXTENSION))
+            notices = archive.read(PREFIX + build_native.LICENSES).decode("utf-8")
+            require(
+                "Copyright" in notices and "pyo3 " in notices and "serde " in notices,
+                "Rust 许可不全",
             )
             dists = {p.rsplit("/", 1)[0] for p in names if p.endswith(".dist-info/METADATA")}
             pinned = (ROOT / "tools/windows-requirements.txt").read_text("utf-8").splitlines()

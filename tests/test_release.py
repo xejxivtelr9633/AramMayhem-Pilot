@@ -33,6 +33,10 @@ class ReleaseTests(unittest.TestCase):
             "backend/prepare_data.py",
             ".env.example",
             ".github/workflows/windows.yml",
+            "rust/engine/Cargo.toml",
+            "rust/engine/Cargo.lock",
+            "rust/engine/src/lib.rs",
+            "rust/engine/src/port.rs",
         }
         self.assertLessEqual(required, names)
         for directory, extensions in [
@@ -41,6 +45,7 @@ class ReleaseTests(unittest.TestCase):
             ("web", {".html", ".css", ".js", ".svg", ".txt"}),
             ("tests", {".py", ".json"}),
             ("docs", {".md"}),
+            ("rust/engine/src", {".rs"}),
         ]:
             for source in (self.root / directory).rglob("*"):
                 if source.is_file() and source.suffix in extensions:
@@ -70,9 +75,13 @@ class ReleaseTests(unittest.TestCase):
             "local.pfx",
             "token.key",
             ".build/a.py",
+            "backend/engine/_pilot.pyd",
+            "rust/engine/target/artifact",
+            "rust/engine/cases.jsonl",
+            "rust/.rust-anything/last-diff.json",
         ):
             path = self.temp / bad
-            path.parent.mkdir(exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("never publish")
             manifest.write_text(bad)
             with self.subTest(name=bad), self.assertRaises(ValueError):
@@ -111,6 +120,26 @@ class ReleaseTests(unittest.TestCase):
             from tools.verify_release import verify_zip
 
             verify_zip(next(self.temp.glob("*.zip")), True)
+
+    def test_rust_artifact_requires_x64_and_python_stable_abi(self):
+        from tools import build_native
+
+        data = bytearray(128)
+        data[:2] = b"MZ"
+        data[60] = 64
+        data[64:70] = b"PE\0\0\x64\x86"
+        valid = data + b"PyInit__pilot\0python3.dll\0"
+        build_native.check_binary(bytes(valid))
+        for broken in (
+            b"",
+            data,
+            valid[:59],
+            valid.replace(b"python3.dll", b"python314.dll"),
+            valid.replace(b"PyInit__pilot", b"PyInit__other"),
+            valid.replace(b"\x64\x86", b"\x4c\x01"),
+        ):
+            with self.subTest(length=len(broken)), self.assertRaises(ValueError):
+                build_native.check_binary(bytes(broken))
 
     def test_build_inputs(self):
         requirements = (self.root / "tools/windows-requirements.txt").read_text("utf-8")

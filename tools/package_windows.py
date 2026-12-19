@@ -9,8 +9,9 @@ import zipfile
 from pathlib import Path
 
 if __package__:
-    from . import windows_host
+    from . import build_native, windows_host
 else:
+    import build_native
     import windows_host
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +32,19 @@ def project_files(root: Path | None = None):
             not name
             or any(v in name for v in ("\\", ":"))
             or any(
-                part in {"", ".", "..", "data", "records", "runtime", ".build", ".git"}
+                part
+                in {
+                    "",
+                    ".",
+                    "..",
+                    "data",
+                    "records",
+                    "runtime",
+                    ".build",
+                    ".git",
+                    "target",
+                    ".rust-anything",
+                }
                 for part in parts
             )
             or (name != ".env.example" and any(part.startswith(".env") for part in parts))
@@ -45,6 +58,9 @@ def project_files(root: Path | None = None):
                 ".zip",
                 ".exe",
                 ".dll",
+                ".pyd",
+                ".so",
+                ".jsonl",
                 ".pfx",
                 ".pem",
                 ".key",
@@ -110,6 +126,10 @@ def check_defaults(root: Path):
 def include_runtime(archive, runtime: Path):
     for name in (
         "python.exe",
+        "python3.dll",
+        "native/_pilot.pyd",
+        "native/COPYRIGHT-library.html",
+        "RUST-NOTICES.txt",
         "python314.dll",
         "DLLs/_ssl.pyd",
         "LICENSE.txt",
@@ -128,6 +148,10 @@ def include_runtime(archive, runtime: Path):
     ):
         if not (runtime / name).is_file():
             raise ValueError(f"缺少运行时文件 {name}")
+    extension = runtime / "native/_pilot.pyd"
+    build_native.check_binary(extension.read_bytes())
+    archive.write(extension, PREFIX + build_native.EXTENSION)
+    archive.write(runtime / "native/COPYRIGHT-library.html", PREFIX + build_native.COPYRIGHT)
     for source in sorted(runtime.rglob("*")):
         relative = source.relative_to(runtime)
         if (

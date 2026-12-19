@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from pypinyin import lazy_pinyin
 
 from backend.paths import DATABASE
 from backend.progress import Progress, Reporter, silent
@@ -50,6 +49,10 @@ def mayhem_pool(lists: list[dict]) -> set[str]:
 
 
 def normalize_augments(src: dict, excluded: dict) -> dict:
+    # The offline index already holds syllables and initials. Loading the full
+    # phrase dictionary for an ordinary match adds a large cyclic-GC scan.
+    from pypinyin import lazy_pinyin
+
     names = mayhem_pool(src["augment-lists"])
     definitions = {
         row["AugmentNameId"]: row

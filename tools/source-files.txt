@@ -22,6 +22,8 @@ backend/data_sync.py
 backend/engine/__init__.py
 backend/engine/augment_advisor.py
 backend/engine/build_engine.py
+backend/engine/decisions.py
+backend/engine/execution.py
 backend/engine/offer_advisor.py
 backend/engine/playstyles.py
 backend/engine/synergies.py
@@ -54,6 +56,10 @@ demo.cmd
 docs/engineering.md
 docs/guide.md
 pyproject.toml
+rust/engine/Cargo.lock
+rust/engine/Cargo.toml
+rust/engine/src/lib.rs
+rust/engine/src/port.rs
 start.cmd
 tests/__init__.py
 tests/conftest.py
@@ -61,6 +67,7 @@ tests/fixtures/build_cases.json
 tests/fixtures/mock_champ_select.json
 tests/fixtures/mock_live_allgamedata.json
 tests/mock_sse.py
+tests/native_contract.py
 tests/test_ai_coach.py
 tests/test_augment_search.py
 tests/test_auto_picks.py
@@ -77,14 +84,19 @@ tests/test_playstyles.py
 tests/test_preferences.py
 tests/test_prepare_data.py
 tests/test_release.py
+tests/test_rust_engine.py
 tests/test_sync_progress.py
 tests/test_updates.py
 tests/test_vision_matcher.py
 tests/test_window_opacity.py
 tools/__init__.py
+tools/benchmark_engine.py
+tools/build_native.py
 tools/build_windows.py
 tools/calibrate_roi.py
+tools/decision_cases.py
 tools/package_windows.py
+tools/replay_decisions.py
 tools/source-files.txt
 tools/verify_release.py
 tools/windows-requirements.txt

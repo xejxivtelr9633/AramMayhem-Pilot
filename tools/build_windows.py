@@ -13,8 +13,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 if __package__:
-    from . import windows_host
+    from . import build_native, windows_host
 else:
+    import build_native
     import windows_host
 
 ROOT = windows_host.ROOT
@@ -80,6 +81,7 @@ def main():
     with TemporaryDirectory(dir=BUILD_DIR) as temp:
         runtime = Path(temp) / "runtime"
         clean_runtime(runtime, args.wheels)
+        build_native.stage(runtime)
         subprocess.run(
             [sys.executable, str(ROOT / "tools/package_windows.py"), "--runtime", str(runtime)],
             cwd=ROOT,

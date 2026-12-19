@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from . import decisions
+from .execution import Execution
+
 
 def player_and_teams(live: dict) -> tuple[dict, list[dict], list[dict]]:
     active = live.get("activePlayer") or {}
@@ -46,9 +49,7 @@ def active_threats(threat: dict, thresholds: dict) -> dict[str, float]:
 def fed_weight(enemy: dict, avg_level: float) -> float:
     scores = enemy.get("scores") or {}
     k, d, a = (scores.get(key, 0) for key in ("kills", "deaths", "assists"))
-    # Add hundredths before dividing so the alert boundary is exactly inclusive.
-    points = 100 + 8 * (k - d) + 3 * a + 5 * (enemy.get("level", 1) - avg_level)
-    return min(180, max(60, points)) / 100
+    return decisions._weight(enemy.get("level", 1), k, d, a, avg_level)
 
 
 def classify(item: dict, overrides: dict) -> frozenset[str]:
@@ -74,7 +75,8 @@ def classify(item: dict, overrides: dict) -> frozenset[str]:
 
 
 class ThreatModel:
-    def __init__(self, db, rules, champions, roles):
+    def __init__(self, db, rules, champions, roles, execution=None):
+        self.execution = execution or Execution()
         self.items = db["items"]
         self.rules = rules
         self.champions = champions
@@ -83,73 +85,31 @@ class ThreatModel:
             key: classify(item, rules["item_overrides"]) for key, item in self.items.items()
         }
 
-    def evaluate(self, enemies: Iterable[dict]) -> dict:
-        enemies = list(enemies)
-        avg = sum(p.get("level", 1) for p in enemies) / max(1, len(enemies))
-        ad, ap = 0.0, 0.0
-        exposure = {key: [] for key in ("crit", "heal", "shield", "tank")}
-        details = []
-        for other in enemies:
-            champ = self.champions.get(other) or {}
-            alias = champ.get("alias", "")
-            role = self.roles.get(alias)
-            prior = self.rules["ad_overrides"].get(alias, self.rules["ad_priors"].get(role, 0.5))
-            weight = fed_weight(other, avg)
-            # Enemy wallets aren't exposed. Count inventory value plus an innate
-            # level budget, then split mixed or defensive purchases using the prior.
-            innate = 600 + other.get("level", 1) * 110
-            physical = innate * prior
-            spent = 0
-            counts = dict.fromkeys(exposure, 0)
-            for row in other.get("items", []):
-                key = str(row.get("itemID") or "")
-                item = self.items.get(key, {})
-                price = max(0, item.get("price") or row.get("price") or 0)
-                spent += price
-                tags = self.tags.get(key, ())
-                pure_ad, pure_ap = "ad" in tags, "ap" in tags
-                share = (0.86 * int(pure_ad) + 0.14 * prior) if pure_ad != pure_ap else prior
-                physical += price * share
-                for key in counts:
-                    if key in tags:
-                        counts[key] += 1
-            power = (innate + spent) * weight
-            ad += physical * weight
-            ap += power - physical * weight
-            strengths = {
-                "crit": min(1, 0.77 * counts["crit"]),
-                "heal": min(1, int(alias in self.rules["high_heal"]) + 0.48 * counts["heal"]),
-                "shield": min(1, int(alias in self.rules["high_shield"]) + 0.5 * counts["shield"]),
-                "tank": min(1, int(role == "tank") + 0.46 * counts["tank"]),
-            }
-            for key, value in strengths.items():
-                exposure[key].append((power, value))
-            details.append(
-                {
-                    "id": champ.get("id"),
-                    "name": champ.get("name", "未知英雄"),
-                    "kda": [
-                        other.get("scores", {}).get(k, 0) for k in ("kills", "deaths", "assists")
-                    ],
-                    "fed_weight": round(weight, 4),
-                    "fed": weight >= 1.35,
-                    "level": other.get("level", 1),
-                    "inventory_gold": spent,
-                    "power": round(power, 2),
-                }
-            )
-        total = ad + ap
-        scores = {}
-        for key, pairs in exposure.items():
-            # A broad composition matters even if the supports own cheap items.
-            raw = sum((18 + 90 * power / total) * value for power, value in pairs) if total else 0
-            scores[key] = min(100, round(raw))
-        alerts = sorted((r for r in details if r["fed"]), key=lambda x: -x["power"])
+        self._tags = {key: sorted(tags) for key, tags in self.tags.items()}
+
+    def _enemy(self, enemy: dict) -> dict:
+        champ = self.champions.get(enemy) or {}
+        alias = champ.get("alias", "")
+        role = self.roles.get(alias)
+        # Wallets aren't exposed. Resolve the static price first, falling back
+        # to the live inventory for unknown or mode-specific variants.
+        items = []
+        for row in enemy.get("items", []):
+            key = str(row.get("itemID") or "")
+            price = max(0, self.items.get(key, {}).get("price") or row.get("price") or 0)
+            items.append((price, self._tags.get(key, [])))
+        scores = enemy.get("scores") or {}
         return {
-            "threat_ad": round(ad, 2),
-            "threat_ap": round(ap, 2),
-            "ratio_ad": round(ad / total, 5) if total else 0.5,
-            "scores": scores,
-            "fed_alerts": alerts,
-            "enemies": details,
+            "id": champ.get("id"),
+            "name": champ.get("name", "未知英雄"),
+            "level": enemy.get("level", 1),
+            "kda": [scores.get(k, 0) for k in ("kills", "deaths", "assists")],
+            "prior": self.rules["ad_overrides"].get(alias, self.rules["ad_priors"].get(role, 0.5)),
+            "heal": alias in self.rules["high_heal"],
+            "shield": alias in self.rules["high_shield"],
+            "tank": role == "tank",
+            "items": items,
         }
+
+    def evaluate(self, enemies: Iterable[dict]) -> dict:
+        return self.execution.call(decisions.assess, [self._enemy(row) for row in enemies])

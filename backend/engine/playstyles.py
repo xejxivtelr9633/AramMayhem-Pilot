@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 
+from . import decisions
+from .execution import Execution
+
 
 @dataclass(frozen=True)
 class Style:
@@ -316,7 +319,8 @@ NO_MANA = frozenset(
 
 
 class Playstyles:
-    def __init__(self, db, rules, roles):
+    def __init__(self, db, rules, roles, execution=None):
+        self.execution = execution or Execution()
         self.items = db["items"]
         self.db, self.rules = db, rules
         self.available = {key for key, item in self.items.items() if item["available"]}
@@ -333,6 +337,20 @@ class Playstyles:
                 and (key != "heartsteel" or "3084" in self.available)
             )
         self.gear = lru_cache(maxsize=768)(self._gear)
+        self._routes = lru_cache(maxsize=128)(self._prepare)
+
+    def _prepare(self, cid):
+        return self.execution.prepare(
+            "styles",
+            [
+                {
+                    "id": key,
+                    "anchors": sorted(STYLES[key].anchors),
+                    "signals": SIGNALS.get(key, "").split(),
+                }
+                for key in self.choices.get(cid, ())
+            ],
+        )
 
     def _gear(self, cid, tier, key):
         spec = STYLES[key]
@@ -361,38 +379,22 @@ class Playstyles:
         )
 
     def resolve(self, cid, owned=(), selected=(), locked="auto"):
-        options = self.choices.get(cid, ())
-        if locked in options:
-            return {
-                "id": locked,
-                "name": STYLES[locked].name,
-                "locked": True,
-                "reason": "本局手动锁定",
-            }
-        hits = []
-        for key in options:
-            spec = STYLES[key]
-            gear = [k for k in owned if k in spec.anchors]
-            cards = [k for k in selected if k in SIGNALS.get(key, "").split()]
-            # One completed signature item outweighs one card. Generic parts,
-            # boots and ambiguous equally strong signals keep the hero prior.
-            points = 4 * len(gear) + 3 * len(cards)
-            if points:
-                reason = (
-                    "已购" + self.items[gear[0]]["name"]
-                    if gear
-                    else "已选" + self.db["augments"][cards[0]]["name"]
-                )
-                hits.append((points, key, reason))
-        hits.sort(reverse=True)
-        if hits and (len(hits) == 1 or hits[0][0] > hits[1][0]):
-            _, key, reason = hits[0]
-            return {"id": key, "name": STYLES[key].name, "locked": False, "reason": reason}
+        key, source, evidence = self.execution.call(
+            decisions.choose, self._routes(cid), list(owned), list(selected), locked
+        )
+        if source == "manual":
+            reason = "本局手动锁定"
+        elif source == "gear":
+            reason = "已购" + self.items[evidence]["name"]
+        elif source == "card":
+            reason = "已选" + self.db["augments"][evidence]["name"]
+        else:
+            reason = "多条路线接近" if source == "tie" else "参考英雄常用出装"
         return {
-            "id": "auto",
-            "name": "英雄常规",
-            "locked": False,
-            "reason": "多条路线接近" if hits else "参考英雄常用出装",
+            "id": key,
+            "name": STYLES[key].name if key in STYLES else "英雄常规",
+            "locked": source == "manual",
+            "reason": reason,
         }
 
     def panel(self, cid, tier, current):

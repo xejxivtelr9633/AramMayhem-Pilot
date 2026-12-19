@@ -20,6 +20,35 @@
 
 ## 本地计算与状态
 
+### Rust 推荐内核
+
+Windows 发行版从 `backend/engine/_pilot.pyd` 加载 [Rust 内核](../rust/engine/src/port.rs)，入口在 [execution.py](../backend/engine/execution.py)。四个步骤共用一套数据接口。
+
+| 步骤 | 输入与输出 |
+| --- | --- |
+| `assess` | 根据敌方等级、战绩、物品价值和属性计算物理与魔法占比、四项威胁分和领先敌人 |
+| `choose` | 手动锁定优先，其余根据成装和强化判断流派。同分沿用英雄常规路线 |
+| `plan` | 按流派核心、已购装备、互斥组和反制需求规划六格，返回装备编号和推荐依据 |
+| `rank` | 一次计算本英雄全部可用强化的分数、理由和排序，首页、搜索、三卡和小窗使用同一份结果 |
+
+Python 仍负责中文与拼音索引、英雄编号解析、数据加载、服务、识别和界面通信。拼音词典仅在生成强化索引时加载。静态装备规则、流派、英雄与分段样本在首次使用时转换成 Rust 表，更新数据会重建相关实例。评分缓存按分段、流派、锁定状态、强化、已购物品和敌方威胁区分。
+
+若原生扩展缺失、版本不兼容或返回异常，当前引擎改用 [Python 参考实现](../backend/engine/decisions.py)，立即重算失败的调用。数据更新后新实例会重新尝试加载。排查兼容性时，可在启动进程的环境中设置 `ARAM_MAYHEM_ENGINE=python`。删除该变量即可恢复默认行为。推荐函数不收集玩家账号或密钥。
+
+#### 离线核对
+
+安装测试依赖并准备好获准使用的本地数据后，可运行以下命令。第一行只编译扩展并测试，第二行比较两条路径，第三行轮换 16 组状态测量实际调用耗时。整个过程不启动游戏、窗口或本地服务。
+
+```powershell
+python -m tools.build_native
+python -m pytest -q tests/test_rust_engine.py tests/test_build_engine.py tests/test_playstyles.py
+python -m tools.benchmark_engine
+```
+
+额外安装 [Rust Anything 6.3.0](https://github.com/erkamyaman/rust-anything/releases/tag/v6.3.0) 并加入 PATH 后，在 Python 3.12 环境执行 `python -m tools.replay_decisions`。脚本基于离线夹具和本地缓存创建私有录制，验证四个函数的返回值、异常类型和消息，再执行差异检查、门禁、摘要校验和影子对照。脚本会确认重放的 `port.rs` 与正式构建相同。请勿上传 `.build/rust-anything/` 的录制、对局样本或报告。验证工具仅供开发时使用。
+
+可选参数 `--bench` 测量验证工具生成的通用绑定。它在每次调用时转换完整的规则表，出装和流派判断的开销较大。发行版使用[单独的 PyO3 绑定](../rust/engine/src/lib.rs)，重用已准备的表。实际耗时以 `tools.benchmark_engine` 为准，包含入参、计算和返回数据转换，不含截图、游戏轮询及界面绘制。
+
 `backend/runtime.py` 在单个事件循环中维护对局、分段、四个符文槽和递增版本号。两组采集独立运行。同步进程写入临时文件，校验通过后用原子替换发布缓存。数据变化时以小块传回主进程。WebSocket 每个订阅者只排队最新的完整状态，慢页面不会阻塞其他页面。浏览器本地检索已加载的拼音目录，只有单条搜索结果才向本机请求无副作用的出装预览。
 
 同步进程用空路径区分进度消息与数据库记录，进度通过同一管道及时刷新。清单、文件、数据库、加载、图标和索引各有进度区间，按实际完成量递增。文件池按完成顺序计数。图标处理进度按 200 毫秒间隔合并，末条必发。面板的 `state.sync` 提供 `percent`，运行时还包含 `stage`、`done`、`total`。前端仅在连续收到标记为 `progress_only` 的更新时跳过其他区域的重绘，首次连接和漏帧后仍完整渲染。
@@ -159,17 +188,21 @@ python tools/package_windows.py
 
 ## 从干净的检出构建
 
-使用 Windows x64、.NET Framework 4.x 的系统 C# 编译器，以及带 pip 的 Python 3.11 或更高版本。推荐使用 Python 3.12 作为构建解释器。无须安装游戏、启动助手或提供密钥。
+使用 Windows x64、.NET Framework 4.x 系统 C# 编译器、带 pip 的 Python 3.11 或更高版本及 Rust 工具链。公开构建使用 Python 3.12、Rust 1.100.1、MSVC x64 和 Windows SDK。请先安装 rustup 和 Visual Studio 的 C++ 桌面开发工具。无须安装游戏、启动助手或提供密钥。
 
 ```powershell
+rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal --component clippy --component rustfmt
+$env:RUSTUP_TOOLCHAIN = "1.100.1-x86_64-pc-windows-msvc"
 python -m unittest tests.test_release
 python tools/build_windows.py
 python tools/verify_release.py
 ```
 
+构建按 `rust/engine/Cargo.lock` 下载依赖，使用冻结依赖运行 Clippy、Rust 单元测试和发布编译。随后用即将随包提供的解释器验证扩展、参考结果和故障回退，仅加载独立测试需要的文件。发布检查同时核验原生扩展架构、稳定接口、标准库声明和依赖许可。源码包仅含 Rust 源码及构建清单，正式程序内含编译好的原生模块。
+
 构建脚本验证 [CPython 3.14.11 Windows x64](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.zip) 的 SHA-256，把它展开到新的临时目录。从 PyPI 仅安装 [锁定清单](../tools/windows-requirements.txt) 中的 Windows x64 或纯 Python wheel，每个文件都必须满足版本与摘要。随后验证 [WebView2 SDK 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50)，编译自绘图标生成器及宿主。输出位于 dist。源码、用户配置与运行库分开处理。仅 tools/source-files.txt 中的确切文件名可进入源码包。修改发布文件后须人工更新清单，不能把整个工作区打包。
 
-离线构建可预先将校验过的 python-3.14.11-amd64.zip 和 webview.nupkg 放入 .build，再运行以下命令使用本地 wheel 目录。
+离线构建前请预装上述工具链，在联网环境中执行 `cargo fetch --locked --manifest-path rust/engine/Cargo.toml`，保留 Cargo 缓存。将校验过的 python-3.14.11-amd64.zip 和 webview.nupkg 放入 .build，再使用本地 wheel 目录。
 
 ```powershell
 python tools/build_windows.py --wheels .build/win-wheels

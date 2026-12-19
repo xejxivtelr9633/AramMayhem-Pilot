@@ -23,6 +23,10 @@ config/*.pinned
 *.whl
 *.exe
 *.dll
+*.pyd
+*.so
+rust/engine/target/
+*.jsonl
 *.zip
 *.nupkg
 *.npz

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from functools import lru_cache
 
+from backend.engine import decisions
 from backend.engine.augment_advisor import tier_key
 from backend.engine.playstyles import STYLES
 from backend.engine.synergies import NAMES
@@ -52,29 +53,12 @@ def pressures(threat: dict, thresholds: dict) -> tuple[tuple[str, int], ...]:
     return tuple(active)
 
 
-def enemy_bonuses(active):
-    result = {}
-    for kind, level in active:
-        label, effects = PRESSURE[kind]
-        for tag, weight in effects.items():
-            points = max(1, round(weight * (50 + level) / 150))
-            previous, reason = result.get(tag, (0, ""))
-            if points == previous:
-                result[tag] = (points, reason + "、" + label)
-            elif points > previous:
-                result[tag] = (points, label)
-    return result
-
-
 class Board:
     """Cached by actual inputs. Never mutate these rows to flag a visible winner."""
 
-    def __init__(self, rows, cards):
+    def __init__(self, rows, cards, ranked):
         self.rows = rows
-        self.ranked = sorted(
-            (row for row in rows.values() if row["games"] and not row["selected"]),
-            key=lambda r: (-r["value"], r["low_sample"], -r["games"], r["id"]),
-        )
+        self.ranked = ranked
         self.top = [row["id"] for row in self.ranked[:12]]
         # At most 36 detailed cards cover both the overall top 12 and all
         # rarity filters. Search still receives every numerical score.
@@ -103,11 +87,28 @@ class OfferAdvisor:
         db = self.db = engine.db
         self.cards = {k: v for k, v in db["augments"].items() if k not in db["excluded_augments"]}
         self.tags = engine.links.cards
-        self.pairs = set()
+        pairs = {}
         for left, right in PAIRS:
             for a in left.split():
                 for b in right.split():
-                    self.pairs.update(((a, b), (b, a)))
+                    pairs.setdefault(a, set()).add(b)
+                    pairs.setdefault(b, set()).add(a)
+        self.catalog = engine.execution.prepare(
+            "catalog",
+            {
+                "names": NAMES,
+                "cards": {
+                    aid: {
+                        "name": row["name"],
+                        "tags": sorted(self.tags.get(aid, ())),
+                        "required": engine.rules["augment_core"].get(aid, []),
+                        "pairs": sorted(pairs.get(aid, ())),
+                        "conflicts": sorted(engine.links.conflicts.get(aid, ())),
+                    }
+                    for aid, row in self.cards.items()
+                },
+            },
+        )
         self.stats = lru_cache(maxsize=24)(self._stats)
         self.cached = lru_cache(maxsize=8)(self._rank)
 
@@ -123,7 +124,8 @@ class OfferAdvisor:
         )
 
     def _stats(self, cid, tier):
-        result = {}
+        samples = []
+        metadata = []
         for aid in self.cards:
             for chosen in (tier, "all"):
                 current = self.db["tiers"][chosen]
@@ -138,126 +140,64 @@ class OfferAdvisor:
             prior_games = (
                 self.db.get("low_sample_threshold", 3000) if games and stat["low_sample"] else 300
             )
-            diff = (stat["wins"] - games * base) / (games + prior_games) if games else 0
-            prior = 50 + round(min(28, max(-28, 330 * diff)))
-            result[aid] = (
-                prior,
+            small = bool(not games or stat["low_sample"])
+            samples.append(
+                {
+                    "id": aid,
+                    "games": games,
+                    "wins": stat["wins"] if games else 0,
+                    "baseline": base,
+                    "prior_games": prior_games,
+                    "low_sample": small,
+                }
+            )
+            metadata.append(
                 {
                     "id": aid,
                     "games": games,
                     "win_rate": rate,
                     "tier": chosen,
-                    "low_sample": bool(not games or stat["low_sample"]),
-                },
+                    "low_sample": small,
+                }
             )
-        return result
+        return self.engine.execution.prepare("samples", samples), metadata
 
     def _rank(self, cid, tier, style, manual, selected, purchases, pressure):
         engine = self.engine
         spec = STYLES.get(style)
         role = spec.role if spec else engine.role_for(self.db["champions"][cid])
-        allowed = engine.compatible(cid, tier, style)
-        gear = [
-            (key, engine.links.items[key], key in engine.available and key not in engine.boots)
-            for key in purchases
-            if key in engine.links.items
-        ]
-        active = [(key, self.tags.get(key, frozenset())) for key in selected if key in self.cards]
-        first = next((key for key, _, full in gear if full), None)
-        destiny = self.db["hero_augment_items"].get(cid, {}).get("3081", {}).get("items", ())
-        first_matches = first and any(
-            str(row["item"]) == first and not row.get("low_sample") for row in destiny
-        )
-        enemy = enemy_bonuses(pressure)
-        # Precalculate once per input change instead of once per card.
-        by_tag = {}
-        for key, tags, full in gear:
-            for tag in tags:
-                by_tag.setdefault(tag, []).append((full, key))
-        item_support = {}
-        for tag, hits in by_tag.items():
-            weight = 5 if tag in {"power", "attack", "tank_hp", "ability_haste", "speed"} else 8
-            amount = min(12, sum(weight if full else 2 for full, _ in hits))
-            _, key = max(hits)
-            item_support[tag] = (amount, key, tag, len(hits))
+        samples, metadata = self.stats(cid, tier)
+        state = {
+            "gear": [
+                {
+                    "id": key,
+                    "name": engine.items[key]["name"],
+                    "tags": sorted(engine.links.items[key]),
+                    "full": key in engine.available and key not in engine.boots,
+                }
+                for key in purchases
+                if key in engine.links.items
+            ],
+            "selected": list(selected),
+            "allowed": sorted(engine.compatible(cid, tier, style)),
+            "destiny": engine.destiny_items(cid, "3081", reliable_only=True),
+            "pressure": [[PRESSURE[k][0], level, PRESSURE[k][1]] for k, level in pressure],
+            "locked": manual,
+            "style": spec.name if spec else "",
+            "style_tags": list(spec.tags) if spec else [],
+            "role": role,
+            "role_fit": sorted(ROLE_FIT[role]),
+        }
+        scored = engine.execution.call(decisions.rank, self.catalog, samples, state)
         rows = {}
-        for aid, (base, stats) in self.stats(cid, tier).items():
-            tags = self.tags.get(aid, frozenset())
-            # The observed champion aggregate mixes several builds. Reduce
-            # its weight when a player deliberately picks an alternative.
-            if spec:
-                base = 50 + round((base - 50) * (0.55 if manual else 0.8))
-            parts = []
-            if stats["games"] and stats["low_sample"]:
-                parts.append((-4, "小样本"))
-            required = engine.rules["augment_core"].get(aid, ())
-            supported = next((key for key in required if key in purchases), None)
-            gear_fit = max((item_support[t] for t in tags if t in item_support), default=None)
-            if aid == "3081" and first_matches:
-                parts.append((6, "首件样本·" + engine.items[first]["name"]))
-            elif aid == "1004" and "ult" in item_support:
-                parts.append((-12, "禁用大招影响已购装备"))
-            elif aid == "1319" and "6664" in purchases:
-                parts.append((14, "已购" + engine.items["6664"]["name"]))
-            elif supported:
-                parts.append((14, "已购" + engine.items[supported]["name"]))
-            elif required and not allowed.intersection(required):
-                parts.append((-18, "所需装备不合路线"))
-            elif gear_fit:
-                amount, key, tag, count = gear_fit
-                source = engine.items[key]["name"] if count == 1 else f"{count}件装备"
-                parts.append((amount, "已购" + source + "·" + NAMES[tag]))
-
-            linked = max(
-                (
-                    (11 if (aid, key) in self.pairs else 7, key)
-                    for key, known in active
-                    if key != aid and ((aid, key) in self.pairs or tags & known)
-                ),
-                default=None,
-            )
-            conflict = next(
-                (key for key, _ in active if key in engine.links.conflicts.get(aid, ())), None
-            )
-            if conflict:
-                parts.append((-22, "冲突·" + self.cards[conflict]["name"]))
-            elif linked:
-                parts.append((linked[0], "联动·" + self.cards[linked[1]]["name"]))
-
-            defensive = {"3264": "mr", "3265": "armor"}.get(aid)
-            matchup = (
-                enemy.get(defensive)
-                if defensive
-                else max((enemy[tag] for tag in tags if tag in enemy), default=None)
-            )
-            if matchup:
-                parts.append(matchup)
-            if spec:
-                if aid in {"1361", "1319"} and not {"3068", "6664"}.intersection(allowed):
-                    if not required:
-                        parts.append((-18, "本流派不出献祭装"))
-                elif aid == "1134" and role != "fighter":
-                    parts.append((-9, "需放弃远程优势"))
-                elif tags.intersection(spec.tags[:2]):
-                    parts.append((15 if manual else 6, spec.name))
-                elif tags.intersection(spec.tags[2:]):
-                    parts.append((8 if manual else 3, spec.name))
-            elif tags & ROLE_FIT[role]:
-                parts.append((3, "契合英雄定位"))
-
-            score = max(0, min(100, base + sum(n for n, _ in parts)))
-            summary = "英雄样本" if stats["games"] else "无样本起分"
-            detail = [f"{summary} {base}", *(f"{why} {n:+d}" for n, why in parts)]
-            # Keep short labels front and centre. Hover shows the complete sum.
-            reason = " · ".join(
-                f"{why} {n:+d}" for n, why in sorted(parts, key=lambda p: -abs(p[0]))[:2]
-            ) or (f"英雄样本基准 {base} 分" if stats["games"] else "暂无该英雄样本")
+        for sample, (value, reason, factors) in zip(metadata, scored["rows"], strict=True):
+            aid = sample["id"]
             rows[aid] = {
-                **stats,
-                "value": score,
+                **sample,
+                "value": value,
                 "reason": reason,
-                "factors": detail,
+                "factors": factors,
                 "selected": aid in selected,
                 "best": False,
             }
-        return Board(rows, self.cards)
+        return Board(rows, self.cards, [rows[metadata[i]["id"]] for i in scored["order"]])

@@ -23,6 +23,8 @@ AramMayhem-Pilot isn't endorsed by Riot Games and doesn't reflect the views or o
 - 项目标志由 web/mark.svg 和 tools/windows/BuildIcon.cs 的几何图形生成。游戏人物、卡面或官方标志没有用作项目图标。
 - [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) 生成本地样式，保留 [MIT 许可](web/TAILWIND-LICENSE.txt)。可用 web/tailwind.input.css 重建。
 - Windows 发行物使用 [CPython](https://www.python.org/downloads/windows/)，运行时许可见 runtime/LICENSE.txt。保留官方解释器、标准库和必要的 Windows 运行库，省略安装工具及开发文件，增加隔离路径文件。
+- [Rust 推荐内核](rust/engine/)通过 [PyO3](https://github.com/PyO3/pyo3) 连接本机解释器。[Cargo.lock](rust/engine/Cargo.lock) 记录依赖版本和校验值。构建时保留各依赖的原始许可、Unicode 声明和标准库版权信息，见解包目录中的 `runtime/RUST-NOTICES.txt` 和 `runtime/rust/COPYRIGHT-library.html`。
+- 迁移验证使用 [Rust Anything 6.3.0](https://github.com/erkamyaman/rust-anything/tree/v6.3.0)（[MIT](https://github.com/erkamyaman/rust-anything/blob/v6.3.0/LICENSE-MIT)）。工具、生成的验证绑定、录制文件和本地重放报告均留在开发环境。
 - [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50) 中用于加载系统 WebView2 的组件保留 desktop/LICENSE.txt 和 desktop/NOTICE.txt。浏览器运行环境由 Windows 或用户另行提供。
 - 依赖版本及 wheel 的 SHA-256 见 [锁定清单](tools/windows-requirements.txt)。每个发行依赖的原始许可和随附声明保存在 runtime/Lib/site-packages 对应的 dist-info 目录或包目录。包括 FastAPI、Uvicorn、httpx、psutil、pypinyin、Pydantic、Python-dotenv、PyWinRT、Pillow、NumPy、OpenCV、mss 及间接依赖。以各包内原文为准。可在 [PyPI](https://pypi.org/) 按清单中的名称、版本获取对应源码。构建会检查许可文件是否保留。
 - 单文件版解包后，在本地应用数据目录下的 AramMayhem-Pilot/versions 对应版本目录可查阅这些文件。第三方组件不使用项目证书单独签名。

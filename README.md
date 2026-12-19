@@ -25,6 +25,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\AramMayhem-Pilot.exe
 
 ## 核心功能
 
+- Windows 版默认使用 Rust 计算敌方威胁、判断流派、规划六格装备并给海克斯评分。扩展缺失或计算报错时，助手会用 Python 重新计算本次请求。无需另装 Rust，原有设置、识别校准和本地缓存可继续使用。
+
 - 「首选英雄」按客户端返回顺序展示个人的两张或三张卡，列出胜率、样本及强化参考。请在游戏客户端选择。选定后自动收起个人卡片，继续显示队伍和公共备选席。四个数据分段均可切换。WeGame 权限不足时保留局内数据采集。
 - 首次准备和「同步数据」会显示当前步骤、完成数量与进度。图标未全部到位时可以稍后再次同步。
 - 选定英雄后，在「本局流派」点选并锁定玩法。以韦鲁斯为例，可选穿甲、特效、法强爆发、法强特效或暴击。默认根据已购成装和已选强化自动判断。换英雄或本局结束后重置。
@@ -37,7 +39,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\AramMayhem-Pilot.exe
 
 ## 从源码使用
 
-仅阅读、修改、测试发布边界和构建不需要任何游戏资源。以下为 Windows PowerShell 命令，使用 Python 3.11 或更新版本。
+使用 Python 3.11 及以上版本即可检验源码包。构建完整 Windows EXE 还需 Rust、Cargo 和 Windows x64 编译环境，详见[构建与测试](docs/engineering.md#从干净的检出构建)。这两项操作都不需要游戏资源。
 
 ```powershell
 git clone https://github.com/xejxivtelr9633/AramMayhem-Pilot.git
@@ -46,7 +48,7 @@ python -m unittest tests.test_release
 python tools/build_windows.py
 ```
 
-如需运行源码，创建虚拟环境。阅读[数据使用条件](THIRD_PARTY.md)和[隐私说明](PRIVACY.md)，确认有权按非商业条件使用资料后，再执行含 `--accept-data-terms` 的准备步骤。可附加 `--without-icons` 跳过图标，仅使用文字检索和规则推荐。
+如需运行源码，创建虚拟环境。源码默认可以直接用 Python 计算，如需本地 Rust 扩展，请在安装依赖后运行 `python -m tools.build_native`。阅读[数据使用条件](THIRD_PARTY.md)和[隐私说明](PRIVACY.md)，确认有权按非商业条件使用资料后，再执行含 `--accept-data-terms` 的准备步骤。可附加 `--without-icons` 跳过图标，仅使用文字检索和规则推荐。
 
 ```powershell
 python -m venv .venv
