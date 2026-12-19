@@ -28,11 +28,19 @@ from backend.engine.augment_advisor import AugmentAdvisor, Selection, tier_key
 from backend.engine.build_engine import BuildEngine
 from backend.engine.offer_advisor import assess_offers
 from backend.engine.threats import player_and_teams
-from backend.models.schemas import BenchSwap, ClientOptions, CoachInput, Settings, VisionOptions
+from backend.models.schemas import (
+    BenchSwap,
+    ClientOptions,
+    CoachInput,
+    Settings,
+    UpdateOptions,
+    VisionOptions,
+)
 from backend.paths import PROFILE, ROOT
 from backend.preferences import Preferences, SettingsError
 from backend.refresh import refresh
 from backend.selection_history import SelectionHistory
+from backend.updates import UpdateChecker
 
 LOG = logging.getLogger("pilot")
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -82,6 +90,9 @@ class Runtime:
         self.record_warning = False
         self.coach = None
         self.preferences = Preferences(PROFILE)
+        self.updater = UpdateChecker(
+            PROFILE, not mock and self.preferences.read_updates(), self._publish_update
+        )
         self.preference_lock = asyncio.Lock()
         self.coach_state: dict = {"status": "idle"}
         self.coach_settings = {"enabled": settings.enable_ai, "configured": False}
@@ -119,6 +130,18 @@ class Runtime:
             )
             if self.settings.enable_icon_matcher:
                 self.spawn(self._start_screen())
+            self.updater.start()
+
+    def _publish_update(self):
+        # A release check must not trigger a build calculation or a coach poll.
+        self.publish({**self.snapshot["state"], "update": self.updater.view()})
+
+    async def configure_updates(self, options: UpdateOptions):
+        if self.mock:
+            raise SettingsError("演示模式不检查程序更新。")
+        async with self._profile_access():
+            await asyncio.to_thread(self.preferences.save_updates, options)
+            self.updater.configure(options.enabled)
 
     def _configure_coach(self):
         try:
@@ -392,6 +415,7 @@ class Runtime:
             return await asyncio.to_thread(self.history.view, self.svc.db)
 
     async def close(self):
+        await self.updater.close()
         jobs = list(self.tasks)
         for task in jobs:
             task.cancel()
@@ -558,6 +582,7 @@ class Runtime:
             "patch": db["patch"],
             "seq": db["seq"],
             "sync": dict(self.sync_status),
+            "update": self.updater.view(),
             "snapshot_at": db["snapshot_at"],
             "banner": (
                 "客户端读取权限不足，可检查游戏平台与助手的启动权限是否一致。对局数据仍会独立连接。"

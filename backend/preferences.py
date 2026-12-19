@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 from dotenv.parser import parse_stream
 
 from backend.ai_coach.llm_client import LLMConfig, normalize_base_url
-from backend.models.schemas import CoachInput, Settings, VisionOptions
+from backend.models.schemas import CoachInput, Settings, UpdateOptions, VisionOptions
 from backend.vision_matcher.roi_locator import ROIProfile
 
 _KEYS = ("OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY")
@@ -51,6 +51,22 @@ class Preferences:
         self.env = profile / ".env"
         self.settings = profile / "config" / "settings.json"
         self.roi = self.settings.with_name("roi_profile.json")
+        # Older builds reject unknown settings.json fields. Keep rollbacks usable.
+        self.updates = self.settings.with_name("updates.local.json")
+
+    def read_updates(self) -> bool:
+        try:
+            with self.updates.open("rb") as file:
+                data = file.read(1025)
+            return len(data) <= 1024 and UpdateOptions.model_validate_json(data).enabled
+        except FileNotFoundError:
+            return True
+        except (OSError, ValueError):
+            # Never assume permission after a damaged opt-out.
+            return False
+
+    def save_updates(self, options: UpdateOptions):
+        _replace(self.updates, (options.model_dump_json() + "\n").encode())
 
     def _read(self):
         original = self.env.read_bytes() if self.env.is_file() else None

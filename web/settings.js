@@ -36,6 +36,7 @@ async function panelPost(path, body, signal) {
   panelToken = token;
   const testing = path === "coach/test";
   const timeout = testing ? "连接测试超时，仍可保存设置。" :
+    path === "update/check" ? "检查请求未确认，请稍后重试。" :
     path === "bench/swap" ? "换人结果未确认，请查看游戏客户端。" :
     path === "vision/history/clear" ? "未能确认清空结果，请重新查看记录。" :
     "保存结果未确认，请重新读取设置后核对。";
@@ -225,6 +226,7 @@ async function panelPost(path, body, signal) {
   $("settings").onclick = $("client-badge").onclick = () => openSettings("client");
   $("open-settings").onclick = () => openSettings("api");
   document.addEventListener("open-vision-settings", () => openSettings("vision"));
+  $("show-update").onclick = () => openSettings("update");
   dialog.addEventListener("close", () => {
     // HTMLDialogElement queues close. It may belong to an earlier opening.
     if (!dialog.open) resetSession();

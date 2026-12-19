@@ -157,7 +157,7 @@ async function refreshData() {
 }
 function paintContext() {
   const hero = state.champion, me = state.player;
-  $("version").textContent = "版本 " + state.patch;
+  $("version").textContent = "数据 " + state.patch;
   $("mock-switch").hidden = !state.mock;
   $("phase").value = state.phase;
   $("sync").disabled = state.sync.running;

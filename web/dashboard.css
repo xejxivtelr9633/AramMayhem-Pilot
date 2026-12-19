@@ -46,6 +46,11 @@ h2 svg {width:21px;height:21px}
 .notice {margin-top:12px; border:1px solid #66422f; background:#342721;color:#ffca95;
   padding:10px 16px;border-radius:10px;font-size:13px}
 .notice.good {background:#163029;border-color:#285545;color:var(--mint)}
+#update-note {display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+#update-summary {margin-right:auto}
+#show-update {font-weight:600}
+#dismiss-update {color:#acc9c2}
+#update-note button:hover {text-decoration:underline}
 .context {padding:22px 2px}
 .portrait {height:56px;width:56px;position:relative;padding:2px;border:1px solid #65d3bf9c;
   border-radius:14px;background:#0e1b25;flex-shrink:0}
@@ -316,6 +321,14 @@ footer .legal {flex-basis:100%;line-height:1.6}
   scroll-padding-bottom:88px;padding-bottom:0}
 .settings-modal fieldset {border:none;margin:0;min-width:0;padding:0}
 .settings-tabs button {flex:1 1 0;padding:7px 3px;white-space:nowrap}
+.release-versions {display:grid;grid-template-columns:1fr 1fr;margin-bottom:18px}
+.release-versions div {min-width:0;padding:0 14px}
+.release-versions div+div {border-left:1px solid var(--line)}
+.release-versions span {font-size:12px;color:var(--muted)}
+.release-versions b {display:block;font-size:20px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#update-latest[data-new=true] {color:var(--mint)}
+.update-result {margin:14px 0}
+#release-link {display:inline-flex;align-items:center;justify-content:center}
 #client-section,#vision-section {padding-bottom:19px}
 #vision-section {padding-bottom:0}
 #vision-fields>*+* {margin-top:12px}
@@ -431,7 +444,7 @@ footer .legal {flex-basis:100%;line-height:1.6}
   .cards{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(64px,1fr)}
   .card{padding:8px 10px}.card-meta{gap:3px}.signals{gap:5px}
   .signal{gap:4px}.signal svg{width:14px}
-  #opponents{display:none}.segments button{padding-inline:12px}
+  #opponents{display:none}.segments:not(.settings-tabs) button{padding-inline:12px}
   .status{font-size:10px;padding-inline:5px}.price{display:none}.item-info p{font-size:11px}
 }
 @media(max-width:850px){
@@ -465,6 +478,11 @@ footer .legal {flex-basis:100%;line-height:1.6}
   footer{font-size:10px}.toast{width:90%;text-align:center}
 }
 @media(max-width:360px){.brand-extra,.signal svg,#sync-text,.list-caption{display:none}}
+@media(max-width:395px) {
+  .settings-tabs {display:grid;grid-template-columns:1fr 1fr}
+  .release-versions div {padding:0 8px}
+  .release-versions b {font-size:17px}
+}
 #mini-title,#mini-strip {display:none}
 body.compact .brand,body.compact .controls>:not(#mini):not(#pin):not(#mini-title),
 body.compact main>:not(#connection-note),body.compact footer{display:none}

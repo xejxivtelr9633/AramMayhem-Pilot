@@ -68,6 +68,11 @@ class ClientOptions(BaseModel):
     quick_swap: StrictBool
 
 
+class UpdateOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+
+
 class BenchSwap(BaseModel):
     model_config = ConfigDict(extra="forbid")
     champion_id: int = Field(gt=0, le=99999, strict=True)

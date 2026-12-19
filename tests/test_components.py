@@ -25,6 +25,7 @@ async def component():
     styles = "\n".join((WEB / f).read_text("utf-8") for f in ("tailwind.css", "dashboard.css"))
     header = part(index, '<header class="topbar">', "</header>").replace('src="/web/mark.svg"', "")
     settings = part(index, '<dialog class="panel modal settings-modal"', "</dialog>")
+    release = part(index, '<aside id="update-note"', "</aside>")
     calibration = part(index, '<dialog class="panel modal" id="calibration"', "</dialog>")
     augments = part(index, '<section class="panel augments">', '<div class="search-bar')
     draft = part(index, '<section id="draft"', '<div id="ingame"')
@@ -41,7 +42,7 @@ async def component():
             f"<style>{styles}</style><body>{header}</header>{settings}</dialog>"
             f"{calibration}</dialog>{mini}</aside>"
             '<button id="open-settings"></button><button id="profile-folder" hidden></button>'
-            f'<main class="shell">{draft}<div id="sample-cards" hidden>{augments}</section></div></main></body></html>'
+            f'<main class="shell">{release}</aside>{draft}<div id="sample-cards" hidden>{augments}</section></div></main></body></html>'
         )
         await page.add_script_tag(content=part(source, "const $ =", "function setNotice("))
         await page.add_script_tag(content=part(source, "function art(", "async function jsonAPI("))
@@ -71,6 +72,8 @@ async def component():
               sent.push([url,JSON.parse(options.body)]);
               if (url.endsWith("/test")) return {ok:true,latency_ms:35};
               if (url==="/api/client/settings") return {state:{...state,client_options:sent.at(-1)[1]}};
+              if (url==="/api/update/settings") return {state:{...state,update:{...state.update,...sent.at(-1)[1]}}};
+              if (url==="/api/update/check") return {state:{...state,update:{...state.update,checking:true}}};
               if (url==="/api/bench/swap") return {state:{...state,champion:{id:"157"}}};
               if (url==="/api/vision/settings") return {state:{...state,vision:sent.at(-1)[1]}};
               return {state:{...state, coach:{enabled:sent.at(-1)[1].enabled}}};
@@ -86,12 +89,92 @@ async def component():
             content=part(source, "if (window.chrome?.webview", "\nconnect();")
         )
         await page.add_script_tag(content=(WEB / "settings.js").read_text("utf-8"))
+        await page.add_script_tag(content=(WEB / "updates.js").read_text("utf-8"))
         await page.add_script_tag(content=(WEB / "vision.js").read_text("utf-8"))
         try:
             yield page
             assert not errors
         finally:
             await browser.close()
+
+
+async def test_release_notice_is_deferred_and_link_is_pinned(component):
+    page = component
+    await page.evaluate(
+        """() => {
+          state.update = {enabled:true,current:"1.9.0",latest:"1.10.0",
+            available:true,checked_at:1800000000,url:"https://example.invalid"};
+          window.push = phase => {
+            state.phase = phase;
+            document.dispatchEvent(new Event("pilot-state"));
+          };
+          push("IN_GAME");
+        }"""
+    )
+    assert not await page.is_visible("#update-note")
+    await page.evaluate('push("CHAMP_SELECT")')
+    assert not await page.is_visible("#update-note")
+    await page.evaluate('push("POST_GAME")')
+    assert await page.is_visible("#update-note")
+    await page.evaluate("$('dismiss-update').onclick()")
+    await page.evaluate('push("IDLE")')
+    assert not await page.is_visible("#update-note")
+    await page.evaluate("state.update.latest='1.11.0'; push('IDLE')")
+    assert await page.is_visible("#update-note")
+    await page.evaluate("$('show-update').onclick()")
+    assert await page.is_visible("#update-section")
+    assert await page.inner_text("#update-current") == "v1.9.0"
+    assert await page.inner_text("#update-latest") == "v1.11.0"
+    assert await page.get_attribute("#release-link", "href") == (
+        "https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/tag/v1.11.0"
+    )
+    assert await page.get_attribute("#release-link", "rel") == "noopener noreferrer"
+    assert await page.evaluate("sent.length") == 0
+    for width in (1024, 480, 375, 320):
+        await page.set_viewport_size({"width": width, "height": 610})
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.locator("#coach-settings").screenshot(
+                path=ROOT / ".build" / f"update-{width}.png"
+            )
+        assert await page.evaluate(
+            "['coach-settings','update-section'].every(id => $(id).scrollWidth <= $(id).clientWidth)"
+        )
+
+
+async def test_manual_update_check_offline_and_toggle(component):
+    page = component
+    await page.evaluate(
+        """() => {
+          state.update={current:"1.2.3",enabled:true};
+          $('settings').onclick();
+          document.querySelector('[data-page=update]').onclick();
+        }"""
+    )
+    await page.evaluate("$('auto-update').checked=false; $('auto-update').onchange()")
+    assert not await page.is_checked("#auto-update")
+    assert await page.is_enabled("#check-update")
+    await page.evaluate("$('check-update').onclick()")
+    assert await page.is_disabled("#check-update")
+    assert await page.evaluate("sent") == [
+        ["/api/update/settings", {"enabled": False}],
+        ["/api/update/check", {}],
+    ]
+    await page.evaluate(
+        """Object.assign(state.update,{checking:false,failed:true});
+        document.dispatchEvent(new Event("pilot-state"))"""
+    )
+    assert await page.is_enabled("#check-update")
+    assert "稍后重试" in await page.inner_text("#update-status")
+    assert (await page.get_attribute("#release-link", "href")).endswith("/releases/latest")
+    await page.evaluate(
+        """Object.assign(state.update,{latest:"1.2.3",failed:false});
+        document.dispatchEvent(new Event("pilot-state"))"""
+    )
+    assert "已是最新正式版" in await page.inner_text("#update-status")
+    assert not await page.is_visible("#release-link")
+    await page.evaluate("state.mock=true; document.dispatchEvent(new Event('pilot-state'))")
+    assert await page.is_disabled("#check-update")
+    assert await page.is_disabled("#auto-update")
 
 
 async def test_isolated_pin_and_api(component):

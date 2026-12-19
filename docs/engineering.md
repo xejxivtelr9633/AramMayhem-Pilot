@@ -51,12 +51,20 @@
 | POST | `/api/vision/history/clear` | 清空已存历史，保留本局已选槽位 |
 | POST | `/api/tier` | `{"tier":"mid"}` |
 | POST / DELETE | `/api/augments` / `/api/augments/1048` | 锁定时发送 `{"id":1048}`，移除时仅用路径编号 |
-| POST | `/api/sync` | 后台更新，重复触发时沿用已有任务 |
+| POST | `/api/sync` | 后台同步游戏资料，重复触发时沿用已有任务 |
+| POST | `/api/update/settings` | `{"enabled":false}` 关闭自动检查。正式模式下即时保存，要求面板令牌 |
+| POST | `/api/update/check` | `{}` 手动检查一次，要求面板令牌。返回 202 与当前状态，结果通过 WebSocket 推送 |
 | POST | `/api/mock/phase` | 仅模拟模式，接受 `{"phase":"CHAMP_SELECT"}` 等四种状态 |
 | GET / POST | `/api/coach/settings` | 读取不含密钥的连接摘要，或保存并立即切换参谋 |
 | POST | `/api/coach/test` | 不保存草稿，仅使用短测试文字测量首字延迟 |
 | POST | `/api/coach/tiebreak` | `{"ids":[1048,3081]}`，候选须互异且未锁定 |
 | WS | `/ws` | 首个消息和后续更新均为 `{"revision":数字,"state":完整状态}` |
+
+## 程序版本检查
+
+程序、Windows 文件属性和发布工具共用 `pyproject.toml` 的版本号。正式模式启动约 10 秒后评估检查时间。上次尝试至今不足 24 小时则复用本地记录，连续运行也会定期检查。手动检查可跳过等待，同一时间多个请求共用一次检查。切换自动检查不会改写旧版严格校验的 `settings.json`。退出时取消计时器及未完成的网络请求。
+
+独立任务只读取本仓库的 [GitHub 正式版接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)，保留 TLS 校验，禁止重定向，响应上限 256 KiB，总时限 8 秒。只接受含有本项目已上传 EXE 的非草稿正式版，按 `v主.次.补丁` 数值比较。状态写入 `state.update`，不触发推荐重算或参谋请求。网页根据数字版本构造发布页地址，桌面宿主再次核对地址及用户点击。程序不执行远端内容。更新模块的离线测试可单独运行 `python -m pytest tests/test_updates.py`，无需游戏数据。
 
 ## 图标与参谋
 

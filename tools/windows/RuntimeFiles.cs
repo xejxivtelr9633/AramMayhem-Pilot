@@ -35,6 +35,7 @@ namespace AramMayhem
         {
             foreach (string file in new [] {
                 @"runtime\python.exe", @"runtime\python314._pth", @"backend\main.py",
+                @"pyproject.toml", @"backend\updates.py", @"web\updates.js",
                 @"web\index.html", @"web\app.js", @"backend\prepare_data.py",
                 @"LICENSE", @"THIRD_PARTY.md", @"PRIVACY.md",
                 @"config\settings.json", @"desktop\WebView2Loader.dll"

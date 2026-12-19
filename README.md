@@ -6,7 +6,7 @@ Windows x64 本地桌面助手，面向国服常规海克斯大乱斗。选人�
 
 ## 下载与首次使用
 
-从 Releases 选择 v0.6.0 或更新的源码公开版，下载 `AramMayhem-Pilot.exe`。目前尚未签名。可以先在下载目录用 PowerShell 核对 SHA-256，无须运行程序。
+从[最新正式版](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/latest)下载 `AramMayhem-Pilot.exe`。目前尚未签名。可以先在下载目录用 PowerShell 核对 SHA-256，无须运行程序。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\AramMayhem-Pilot.exe
@@ -16,6 +16,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\AramMayhem-Pilot.exe
 2. 运行单文件版时，先查看数据使用条件。确认有权使用后选择「是」，联网准备国服统计、中文静态字典和图标。选择「否」可以阅读授权说明，取消则退出。首次准备可能需要几分钟。后续核心推荐离线运行。
 3. 新版将数据保存在 `%LOCALAPPDATA%\AramMayhem-Pilot\data`。已有同结构且有权使用的本地数据时，可以在首次运行前把 `cache` 和 `assets` 放在该目录下。不要从其他人处接收可执行文件或私有配置。
 4. 对局时使用无边框模式。置顶和小窗可分别切换。海克斯识别、识别后记录、自动接受对局、手动点击快速换人及 AI 参谋均默认关闭，可在设置中分别启用。请先核实所在区服规则。
+
+## 程序更新
+
+从 v0.7.0 起，正式模式默认每 24 小时在后台向 GitHub 检查一次正式版。选人和对局中不显示更新提醒。打开「设置 → 程序更新」可以查看当前版本、立即检查或关闭自动检查。只有点击下载入口才会在浏览器打开发布页，助手不会自行下载或安装程序。「同步数据」单独更新游戏资料。
+
+使用 v0.6.0 或更早的单文件版时，需先手动升级一次。下载新版并核对校验值，退出旧助手后替换 EXE，保留原来的用户配置目录。
 
 ## 核心功能
 

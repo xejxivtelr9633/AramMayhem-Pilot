@@ -155,6 +155,9 @@ namespace AramMayhem
                         args.Uri == "https://creativecommons.org/licenses/by-nc/4.0/" ||
                         args.Uri == "https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/THIRD_PARTY.md" ||
                         args.Uri == "https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/PRIVACY.md" ||
+                        args.Uri == "https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/latest" ||
+                        System.Text.RegularExpressions.Regex.IsMatch(args.Uri,
+                            @"\Ahttps://github\.com/xejxivtelr9633/AramMayhem-Pilot/releases/tag/v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z") ||
                         args.Uri == "https://www.communitydragon.org/")
                         Program.Open(args.Uri);
                 };

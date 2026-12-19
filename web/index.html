@@ -11,6 +11,7 @@
   <script defer src="/web/app.js"></script>
   <script defer src="/web/coach.js"></script>
   <script defer src="/web/settings.js"></script>
+  <script defer src="/web/updates.js"></script>
   <script defer src="/web/vision.js"></script>
 </head>
 <body>
@@ -62,6 +63,11 @@
     <div id="banner" class="notice" role="status" hidden></div>
     <div id="connection-note" class="notice" role="status" hidden>连接已中断，正在重连本地服务…</div>
     <div id="sync-note" class="notice good" role="status" hidden></div>
+    <aside id="update-note" class="notice good" aria-label="程序更新提醒" hidden>
+      <span id="update-summary" role="status"></span>
+      <button type="button" id="show-update" aria-haspopup="dialog">查看更新</button>
+      <button type="button" id="dismiss-update">稍后提醒</button>
+    </aside>
     <section class="context flex flex-wrap items-center justify-between gap-4">
       <div class="flex items-center gap-4" id="who"><h2>正在连接本地服务…</h2></div>
       <div class="flex items-center gap-4 right-context">
@@ -168,6 +174,7 @@
       <button type="button" data-page="client" aria-pressed="true">客户端</button>
       <button type="button" data-page="vision" aria-pressed="false">海克斯识别</button>
       <button type="button" data-page="api" aria-pressed="false">参谋 API</button>
+      <button type="button" data-page="update" aria-pressed="false">程序更新</button>
     </div>
     <section id="client-section" aria-label="客户端设置">
       <p class="caption" id="client-mode">仅限海克斯大乱斗。首次使用时两个开关均关闭。</p>
@@ -226,6 +233,24 @@
       <div class="settings-actions">
         <small id="vision-mode">仅本机处理，不上传画面</small>
         <button id="save-vision" type="button" class="button primary" disabled>保存并应用</button>
+      </div>
+    </section>
+    <section id="update-section" aria-label="程序更新设置" hidden>
+      <div class="release-versions">
+        <div><span>当前程序版本</span><b id="update-current">—</b></div>
+        <div><span>最新正式版</span><b id="update-latest">—</b></div>
+      </div>
+      <label class="setting-switch">
+        <span><b>自动检查更新</b><small>助手运行时每 24 小时向 GitHub 查询一次正式版。只检查版本，不自动下载或安装。</small></span>
+        <input type="checkbox" id="auto-update" role="switch" disabled>
+      </label>
+      <div class="update-result">
+        <p class="settings-note" id="update-status" role="status">正在读取程序版本…</p>
+        <p class="api-hint" id="update-time"></p>
+      </div>
+      <div class="settings-actions">
+        <button type="button" class="button" id="check-update" disabled>立即检查</button>
+        <a class="button primary" id="release-link" target="_blank" rel="noopener noreferrer" hidden>查看新版并下载</a>
       </div>
     </section>
     <section id="api-section" aria-label="参谋 API 设置" hidden>

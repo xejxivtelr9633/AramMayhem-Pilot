@@ -39,6 +39,7 @@ from backend.models.schemas import (
     TieBreak,
     Tier,
     TierChange,
+    UpdateOptions,
     VisionOptions,
 )
 from backend.paths import CONFIG, DATABASE, WEB
@@ -125,6 +126,8 @@ def create_app(
             "/api/coach/settings",
             "/api/coach/test",
             "/api/client/settings",
+            "/api/update/settings",
+            "/api/update/check",
             "/api/bench/swap",
             "/api/vision/settings",
             "/api/vision/history/clear",
@@ -269,6 +272,19 @@ def create_app(
     async def edit_client(body: ClientOptions):
         await profile_call(app.state.pilot.configure_client(body))
         return app.state.pilot.snapshot
+
+    @app.post("/api/update/settings")
+    async def edit_updates(body: UpdateOptions):
+        await profile_call(app.state.pilot.configure_updates(body))
+        return app.state.pilot.snapshot
+
+    @app.post("/api/update/check", status_code=202)
+    async def check_update():
+        pilot = app.state.pilot
+        if pilot.mock:
+            raise HTTPException(status_code=409, detail="演示模式不检查程序更新。")
+        pilot.updater.check()
+        return pilot.snapshot
 
     @app.get("/api/vision/settings")
     async def vision_settings():

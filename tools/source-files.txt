@@ -35,6 +35,7 @@ backend/runtime.py
 backend/selection_history.py
 backend/sources.py
 backend/tooltip.py
+backend/updates.py
 backend/vision_matcher/__init__.py
 backend/vision_matcher/card_layout.py
 backend/vision_matcher/card_watcher.py
@@ -72,6 +73,7 @@ tests/test_draft.py
 tests/test_preferences.py
 tests/test_prepare_data.py
 tests/test_release.py
+tests/test_updates.py
 tests/test_vision_matcher.py
 tools/__init__.py
 tools/build_windows.py
@@ -97,4 +99,5 @@ web/mark.svg
 web/settings.js
 web/tailwind.css
 web/tailwind.input.css
+web/updates.js
 web/vision.js
