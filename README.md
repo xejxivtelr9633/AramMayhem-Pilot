@@ -1,10 +1,12 @@
 # 海克斯大乱斗战术助手 · AramMayhem-Pilot
 
-**[下载 Windows x64 正式版 EXE（约 90.5 MiB）](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/download/v0.5.0/AramMayhem-Pilot.exe)**　·　[版本说明与校验文件](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/tag/v0.5.0)
+**[下载 Windows x64 正式版 EXE（约 90.5 MiB）](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/download/v0.5.1/AramMayhem-Pilot.exe)**　·　[版本说明与校验文件](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/tag/v0.5.1)
 
-**v0.5.0** 面向国服常规海克斯大乱斗，内置 16.24 版数据。首次使用只需下载 `AramMayhem-Pilot.exe`。程序内置 Python、图标和离线推荐数据。GitHub 自动生成的 Source code 压缩包只有仓库说明。
+**v0.5.1** 面向国服常规海克斯大乱斗，内置 16.24 版数据。首次使用只需下载 `AramMayhem-Pilot.exe`。程序内置 Python、图标和离线推荐数据。GitHub 自动生成的 Source code 压缩包只有仓库说明。
 
-## v0.5.0 海克斯识别更新
+## v0.5.1 海克斯识别与选后复核
+
+- **已选栏核对**。当本轮选项已确认、两枚小图标相似时，额外比较完整纹理和边缘。只有差异足够大且连续两帧稳定时才会记录。若与其他候选或已有强化完全同图，仍需手动确认。
 
 - **自动定位卡框**。按实际位置识别三张或四张卡片，适配宽屏和缩放。单张上缘被遮住时，会检查两侧边线。
 - **优先匹配图标**。图标相同、分数偏低、边框颜色与图案冲突或没有图标结果时，使用 Windows 自带简体中文 OCR 核对这张卡的标题。刷新后即使图标没变，卡名变化也会触发重新识别。
@@ -38,7 +40,7 @@
 | 自动接受对局 | 只显示匹配状态 | 等待本人确认时提交一次接受请求。失败或超时不自动重试，离开电脑前请关闭 |
 | 点击备选英雄快速换人 | 点击备选行预览胜率差和强化 | 点击带「换用」的备选行直接请求换人，原英雄会回到备选席。发送前复核当前英雄和目标是否可用 |
 
-默认只读。除上述两项分别授权的本机客户端请求外，没有其他游戏写操作。局内接口始终只读。不注入进程、不读游戏内存、不改游戏文件、不模拟键鼠。 识别全程在本机内存完成，不保存或上传画面。仅在游戏为前台窗口时采集卡片区域，开启自动记录才检查已选栏。
+默认只读。除上述两项分别授权的本机客户端请求外，没有其他游戏写操作。局内接口始终只读。不注入进程、不读游戏内存、不改游戏文件、不模拟键鼠。识别全程在本机内存完成，不保存或上传画面。仅在游戏为前台窗口时采集卡片区域，开启自动记录才检查已选栏。
 
 ## 参谋 API
 
@@ -54,9 +56,9 @@
 Get-FileHash -Algorithm SHA256 -LiteralPath .\AramMayhem-Pilot.exe
 ```
 
-预期值为 `e332cc8718203087e2c9be8b58e61735b4cc0d976f28de555c67d42268f6431a`。如果校验不一致，请勿运行。
+预期值为 `c7a58e1db1a4eb64d0ad3931fbff3f8820b93b5b17466ae39ed9ea1f48f230b6`。如果校验不一致，请勿运行。
 
-本次通过 192 项离线测试。另用 11 张三卡截图离线回放，33 个标题均匹配，3 张非选卡对照画面均未弹出推荐。部分样本来自 [aram-augment-advisor 测试集](https://github.com/yimfeng6/aram-augment-advisor/tree/main/tests)。四卡使用合成场景验证。没有启动本版助手或进行真实对局测试。样本有限，实战表现受语言包、遮挡、动效、显示器和界面缩放影响。
+本次通过 197 项离线测试。另用 11 张三卡截图离线回放，33 个标题均匹配，3 张非选卡对照画面均未弹出推荐。部分样本来自 [aram-augment-advisor 测试集](https://github.com/yimfeng6/aram-augment-advisor/tree/main/tests)。四卡使用合成场景验证。另用三种小图标、16 种尺寸和两种定位方式验证选后复核。没有启动本版助手或进行真实对局测试。样本有限，实战表现受语言包、遮挡、动效、显示器和界面缩放影响。
 
 ## 来源与署名
 
