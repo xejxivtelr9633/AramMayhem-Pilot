@@ -18,6 +18,8 @@ from backend.vision_matcher.template_matcher import MIN_SCORE, Hit, TemplateMatc
 from backend.vision_matcher.window_guard import View, capture_view
 from backend.vision_matcher.windows_titles import ANVIL, WindowsTitles, title_gray, title_key
 
+ROW_END_FRAMES = 3
+
 
 def fps(level: int) -> int:
     return 3 if any(abs(level - n) <= 1 for n in (1, 3, 7, 11, 15)) else 1
@@ -25,6 +27,31 @@ def fps(level: int) -> int:
 
 class _ViewChanged(Exception):
     """The game, visible panel or foreground changed during a capture."""
+
+
+class FourCardTracker:
+    """Track physical cards separately from cached recommendations and HUD review."""
+
+    def __init__(self):
+        self.state = "none"
+        self.interrupt()
+
+    def interrupt(self):
+        # An Alt+Tab or moving window is not evidence that the offer ended.
+        self.pending = None
+        self.count = 0
+
+    def observe(self, state):
+        if state == self.state:
+            self.interrupt()
+            return None
+        self.count = self.count + 1 if self.pending == state else 1
+        self.pending = state
+        if self.count < (ROW_END_FRAMES if state == "none" else 2):
+            return None
+        self.state = state
+        self.interrupt()
+        return state
 
 
 class _Frame:
@@ -51,7 +78,10 @@ class _Frame:
         if hits is None:
             # A calibration may point outside the verified band. It is only
             # eligible while the game itself has focus and never uses OCR.
-            if boxes and self.view.status == "active" and all(map(self.view.inside_game, boxes)):
+            if watcher.four_gap:
+                # A flash between rerolls must not switch to the legacy three boxes.
+                hits = []
+            elif boxes and self.view.status == "active" and all(map(self.view.inside_game, boxes)):
                 hits = watcher.process([self.grab(box) for box in boxes])
             else:
                 watcher.reset()
@@ -98,7 +128,14 @@ class CardWatcher:
         self.titles = titles
         self.reset()
 
-    def reset(self, count=3):
+    def reset(self, count=3, *, keep_layout=False):
+        self.four_cards = "none"
+        # A window move can race a reroll. Keep only the coordinates of the
+        # known row, never the identities, images or confirmation history.
+        if not keep_layout:
+            self.four_positions = ()
+            self.four_shape = None
+        self.four_gap = 0
         self.hashes: list[int | None] = [None] * count
         self.keys: list[bytes | None] = [None] * count
         self.matches: list[Hit | None] = [None] * count
@@ -107,8 +144,17 @@ class CardWatcher:
         self.shards = [False] * count
 
     def process_band(self, band, height, *, cover=None):
-        row = locate(band, height, cover=cover)
+        self.four_cards = "none"
+        shape = (band.shape[:2], height)
+        if self.four_positions and self.four_shape != shape:
+            self.reset()
+        row = locate(band, height, cover=cover, previous=self.four_positions)
         if not row:
+            if self.four_positions:
+                self.four_gap += 1
+                self.previous = self.confirmed = [None] * 4
+                if self.four_gap >= ROW_END_FRAMES:
+                    self.reset()
             return None
         if shard_row(band, row):
             self.reset()
@@ -116,7 +162,17 @@ class CardWatcher:
         icons, titles = zip(
             *((None, None) if face.hidden else face.crops(band) for face in row), strict=True
         )
-        return self.process(icons, titles)
+        hits = self.process(icons, titles)
+        self.four_gap = 0
+        if len(row) == 4 and not any(self.shards):
+            self.four_positions = tuple(row)
+            self.four_shape = shape
+            self.four_cards = (
+                "blocked" if any(face.blocked_by(cover) for face in row) else "visible"
+            )
+        else:
+            self.four_positions = ()
+        return hits
 
     def process(self, slots, names=None) -> list[Hit | None]:
         count = len(slots)
@@ -155,7 +211,9 @@ class CardWatcher:
                 hit
                 and old
                 and min(hit.score, old.score) >= MIN_SCORE
-                and hit.id == old.id
+                # A small movement may reorder an unresolved group. Preserve
+                # that group, never transfer its confirmation to a single ID.
+                and set(hit.candidates) == set(old.candidates)
                 and not used.intersection(hit.candidates)
             ):
                 stable[n] = hit
@@ -170,11 +228,20 @@ class CardWatcher:
 
 class ScreenWorker:
     def __init__(
-        self, db, on_change, on_pick=None, on_status=None, *, windows_ocr=True, on_ocr_status=None
+        self,
+        db,
+        on_change,
+        on_pick=None,
+        on_status=None,
+        *,
+        windows_ocr=True,
+        on_ocr_status=None,
+        on_four_cards=None,
     ):
         self.db, self.on_change = db, on_change
         self.on_pick, self.on_status = on_pick, on_status
         self.windows_ocr, self.on_ocr_status = windows_ocr, on_ocr_status
+        self.on_four_cards = on_four_cards
         self.loop = asyncio.get_running_loop()
         self.stop = threading.Event()
         self.level = 0
@@ -231,6 +298,7 @@ class ScreenWorker:
                     match, level = self.match, self.level
                     if last_match != match:
                         watcher.reset()
+                        four = FourCardTracker()
                         if reader:
                             reader.reset()
                         last, last_match = [], match
@@ -245,21 +313,34 @@ class ScreenWorker:
                             current = frame.offers(watcher, band, boxes)
                             if self.stop.is_set() or match != self.match or not self.level:
                                 raise _ViewChanged
-                            if resuming or (view.status == "panel" and not current):
+                            # Do not mistake a re-layout or a reroll for a selection.
+                            waiting = (
+                                watcher.four_cards != "none" or watcher.four_gap
+                            ) and not current
+                            if resuming or (view.status == "panel" and not current) or waiting:
                                 current = last
-                            if reader and (
+                            if reader and waiting:
+                                reader.pause()
+                            elif reader and (
                                 picked := frame.picks(reader, current, sockets, self.taken)
                             ):
                                 self.deliver(self.on_pick, picked, match)
+                            if event := four.observe(watcher.four_cards):
+                                self.deliver(self.on_four_cards, event, match)
                         except _ViewChanged:
-                            watcher.reset()
+                            watcher.reset(keep_layout=four.state != "none")
+                            four.interrupt()
                             if reader:
                                 reader.pause()
                             last_status = None
                             self.stop.wait(0.1)
                             continue
                     else:
-                        watcher.reset()
+                        ended = not level or view.status == "display"
+                        watcher.reset(keep_layout=not ended and four.state != "none")
+                        four.interrupt()
+                        if ended:
+                            four = FourCardTracker()
                         if reader:
                             reader.pause()
                         current = last if level else []
@@ -267,7 +348,14 @@ class ScreenWorker:
                         self.deliver(self.on_change, current, match)
                         last = current
                     tracking = reader and (reader.streak or (reader.options and reader.absent > 0))
-                    rate = 3 if tracking or last or any(watcher.matches) else fps(level)
+                    fast = (
+                        tracking
+                        or last
+                        or any(watcher.matches)
+                        or four.pending
+                        or four.state != "none"
+                    )
+                    rate = 3 if fast else fps(level)
                     self.stop.wait(1 / rate if view.active else 0.5)
         except Exception:  # noqa: BLE001 - isolate optional capture backend and driver failures
             # Capture or package unavailable: leave the manual controls untouched.

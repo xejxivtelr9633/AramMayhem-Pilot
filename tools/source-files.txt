@@ -83,6 +83,7 @@ tests/test_data_sync.py
 tests/test_desktop.py
 tests/test_draft.py
 tests/test_equipped_grid.py
+tests/test_four_card_clearance.py
 tests/test_playstyles.py
 tests/test_preferences.py
 tests/test_prepare_data.py

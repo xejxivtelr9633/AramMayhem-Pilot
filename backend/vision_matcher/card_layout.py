@@ -30,6 +30,31 @@ class Face:
     height: float
     hidden: bool = False
 
+    def blocked_by(self, cover) -> bool:
+        """Only count our verified panel over the glyph or title, not the trim."""
+        if cover is None:
+            return False
+        h = self.height
+        for half, start, end in ((0.155, 0.055, 0.345), (0.22, 0.434, 0.51)):
+            if (
+                cover.left < self.x + half * h
+                and cover.right > self.x - half * h
+                and cover.top < self.top + end * h
+                and cover.bottom > self.top + start * h
+            ):
+                return True
+        return False
+
+    def obscured(self, cover) -> bool:
+        """Both centres are behind the panel. Do not classify even a partial glyph."""
+        return bool(
+            cover
+            and cover.left < self.x + 0.06 * self.height
+            and cover.right > self.x - 0.06 * self.height
+            and cover.top <= self.top + 0.195 * self.height
+            and cover.bottom >= self.top + 0.47 * self.height
+        )
+
     def crops(self, band: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         h = self.height
         # Icon texture is ~34% of the inner height. Include 15% padding either side.
@@ -123,12 +148,7 @@ def _panel_row(gray, scale, width, faces, cover):
                 face = Face(x, y, h)
                 if abs(x - anchor.x) < 0.035 * h:
                     row.append(anchor)
-                elif (
-                    cover.left < x + 0.06 * h
-                    and cover.right > x - 0.06 * h
-                    and cover.top <= y + 0.195 * h
-                    and cover.bottom >= y + 0.47 * h
-                ):
+                elif face.obscured(cover):
                     # The central part of both icon and title is obstructed.
                     # Keep the order but never match or OCR this position.
                     row.append(Face(x, y, h, hidden=True))
@@ -163,7 +183,45 @@ def _panel_row(gray, scale, width, faces, cover):
     return []
 
 
-def locate(band: np.ndarray, display_height: int, *, cover=None) -> list[Face]:
+def _tracked_four(gray, scale, faces, previous, cover):
+    """A reroll may leave three evenly spaced faces offset by half a card.
+
+    Compare physical positions before trying the three-card layout. Never move
+    identities across slots or read the title of a missing card.
+    """
+    if not faces or len(previous) != 4:
+        return []
+    row = []
+    measured = 0
+    for slot in previous:
+        x, y, h = slot.x, slot.top, slot.height
+        found = next(
+            (
+                f
+                for f in faces
+                if abs(f.x - x) < 0.07 * h
+                and abs(f.top - y) < 0.06 * h
+                and abs(f.height - h) < 0.08 * h
+            ),
+            None,
+        )
+        if found is not None:
+            measured += 1
+            row.append(found)
+            continue
+        # Preserve a partially covered outline only with independent evidence
+        # in this frame. Never inherit the old icon or the old hidden flag.
+        face = Face(x, y, h)
+        if not face.obscured(cover) and _partly_visible(gray, scale, face):
+            row.append(face)
+        else:
+            row.append(Face(x, y, h, hidden=True))
+    if measured >= 2 or (measured and cover and sum(not f.hidden for f in row) >= 2):
+        return row
+    return []
+
+
+def locate(band: np.ndarray, display_height: int, *, cover=None, previous=()) -> list[Face]:
     """Only accept a geometrically consistent row. Positions scale with height."""
     if not band.size or display_height < 240:
         return []
@@ -171,12 +229,16 @@ def locate(band: np.ndarray, display_height: int, *, cover=None) -> list[Face]:
     small = cv2.resize(band, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
     gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
     faces = _faces(gray, scale, round(display_height * scale))
-    if (
-        cover
-        and 1 <= len(faces) < 4
-        and (row := _panel_row(gray, scale, band.shape[1], faces, cover))
-    ):
-        return row
+    # Keep a repeatable crop while the same panel covers an outer card.
+    panel_row = []
+    if cover and 1 <= len(faces) < 4:
+        panel_row = _panel_row(gray, scale, band.shape[1], faces, cover)
+        if len(panel_row) == 4:
+            return panel_row
+    if previous and (tracked := _tracked_four(gray, scale, faces, previous, cover)):
+        return tracked
+    if panel_row:
+        return panel_row
     if not 2 <= len(faces) <= 8:
         return []
     for count in (4, 3):

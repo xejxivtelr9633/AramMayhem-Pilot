@@ -545,6 +545,28 @@ if (window.chrome?.webview?.postMessage) {
   const bridge = window.chrome.webview;
   const mini = $("mini");
   let supported = false, compact = false, lastMini = "";
+  const avoidFour = $("avoid-four");
+  let automatic = false, lastRow = "", mainScroll = 0;
+  function syncFourCards() {
+    if (!supported || $("avoid-four-setting").hidden || !state) return;
+    const v = state.vision || {};
+    const enabled = avoidFour.checked && !state.mock && state.phase === "IN_GAME" &&
+      state.build?.champion && v.enabled;
+    let command = "four-end";
+    if (enabled && (v.four_cards === "blocked" || v.four_cards === "visible")) {
+      const canMove = (v.status === "active" || v.status === "panel") &&
+        !document.hidden && !document.querySelector("dialog[open]");
+      command = canMove && v.four_cards === "blocked" ? "four-blocked" : "four-visible";
+    }
+    if (command === lastRow) return;
+    lastRow = command;
+    if (command === "four-blocked" && !compact) mainScroll = window.scrollY;
+    bridge.postMessage(command);
+  }
+  avoidFour.onchange = () => bridge.postMessage(avoidFour.checked ? "avoid-four-on" : "avoid-four-off");
+  document.addEventListener("pilot-state",syncFourCards);
+  document.addEventListener("close",syncFourCards,true);
+  document.addEventListener("visibilitychange",syncFourCards);
   const shade = $("mini-opacity"), quickShade = $("quick-opacity");
   let opacitySupported = false, sizeSupported = false;
   function showWindowControls() {
@@ -611,10 +633,11 @@ if (window.chrome?.webview?.postMessage) {
     const next = state.build.next_item;
     const v = state.vision || {};
     const issue = visionIssues[v.status];
-    const title = issue?.[0] || (state.reviewing ? "核对已选" : v.status==="panel" ? "识别中" :
+    const title = issue?.[0] || (automatic ? "四选一 · 自动避让" :
+      state.reviewing ? "核对已选" : v.status==="panel" ? "识别中" :
       v.auto_record ? "自动记录" : v.enabled ? "识别中" : "手动记录");
     $("mini-title").textContent = state.champion.name + " · " +
-      (state.style?.locked ? state.style.name + " · " : "") + title;
+      (!automatic && state.style?.locked ? state.style.name + " · " : "") + title;
     $("mini-title").title = $("mini-title").textContent;
     const cache = [catalogKey,assetsKey,v.enabled,v.status,v.auto_record,state.champion.id,next?.id,...state.selected,
       ...(state.auto_ids||[]),JSON.stringify(state.offers),state.build.threat.ratio_ad].join("/");
@@ -667,6 +690,14 @@ if (window.chrome?.webview?.postMessage) {
   $("profile-folder").onclick = () => bridge.postMessage("open-profile");
   bridge.addEventListener("message", ({data}) => {
     if (typeof data !== "string") return;
+    const avoidance = /^avoid-four-(on|off)(-temporary)?$/.exec(data);
+    if (avoidance) {
+      $("avoid-four-setting").hidden = false;
+      avoidFour.checked = avoidance[1] === "on";
+      if (avoidance[2]) toast("避让设置已调整，配置目录不可写，仅本次生效");
+      syncFourCards();
+      return;
+    }
     const size = /^mini-size-([89][05]|1[0-4][05]|150)(-temporary)?$/.exec(data);
     if (size) {
       sizeSupported = true;
@@ -690,18 +721,22 @@ if (window.chrome?.webview?.postMessage) {
       toast("系统暂不支持调整窗口不透明度");
       return;
     }
-    if (data === "mini-on" || data === "mini-off") {
+    if (data === "mini-on" || data === "mini-off" || data === "mini-auto") {
+      const restoreScroll = automatic && data === "mini-off";
       supported = true;
-      compact = data === "mini-on";
+      automatic = data === "mini-auto";
+      compact = data !== "mini-off";
       showWindowControls();
       toggleShade(false);
       document.body.classList.toggle("compact",compact);
       mini.setAttribute("aria-pressed",String(compact));
-      mini.title = compact ? "恢复完整面板" : "将推荐缩到屏幕右上角";
+      mini.title = automatic ? "恢复主窗口，本轮不再自动收起" :
+        compact ? "恢复完整面板" : "将推荐缩到屏幕右上角";
       $("mini-label").textContent = compact ? "展开" : "小窗";
       lastMini = "";
       presentSmallWindow();
-      window.scrollTo(0,0);
+      window.scrollTo(0,restoreScroll ? mainScroll : 0);
+      syncFourCards();
       return;
     }
     if (typeof data !== "string" || !/^pin-(on|off)(-temporary)?$/.test(data)) return;
@@ -718,6 +753,7 @@ if (window.chrome?.webview?.postMessage) {
   bridge.postMessage("pin-status");
   bridge.postMessage("mini-status");
   bridge.postMessage("mini-size-status");
+  bridge.postMessage("avoid-four-status");
   bridge.postMessage("opacity-status");
 }
 connect();

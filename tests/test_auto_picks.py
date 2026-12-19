@@ -365,6 +365,32 @@ async def test_manual_lock_protects_one_offer_without_disabling_future_recovery(
     await pilot.close()
 
 
+async def test_four_card_obstruction_is_not_a_selection_and_expires_with_game(pilot):
+    pilot.receive_vision_status("panel")
+    pilot.receive_cards([[], ["1373"], ["1038"], ["2140"]])
+    pilot.receive_four_cards("blocked")
+    assert pilot.snapshot["state"]["vision"]["four_cards"] == "blocked"
+    assert not pilot.selection.ids and not pilot.review
+    pilot.receive_vision_status("active")
+    pilot.receive_cards([["3086"], ["1373"], ["1038"], ["2140"]])
+    pilot.receive_four_cards("visible")
+    state = pilot.snapshot["state"]
+    assert state["vision"]["four_cards"] == "visible"
+    assert [items[0]["id"] for items in state["offers"]] == ["3086", "1373", "1038", "2140"]
+    assert state["selected"] == [None] * 4 and not state["reviewing"]
+    pilot.receive_cards([])
+    pilot.receive_four_cards("none")
+    assert pilot.snapshot["state"]["reviewing"]
+    assert pilot.snapshot["state"]["vision"]["four_cards"] == "none"
+    pilot.receive_four_cards("blocked")
+    pilot.receive_live(None)
+    pilot.receive_live(None)
+    pilot.receive_four_cards("blocked")
+    assert pilot.snapshot["state"]["vision"]["four_cards"] == "none"
+    assert not pilot.selection.ids
+    await pilot.close()
+
+
 async def test_wrong_or_multiple_equipped_ids_excluded_during_review(pilot):
     pilot.receive_cards(OPTIONS)
     pilot.receive_cards([])

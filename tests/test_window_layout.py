@@ -27,6 +27,43 @@ public static class LayoutCheck
         var screen = new Rectangle(0, 0, 2560, 1440);
         var work = new Rectangle(0, 0, 2560, 1400);
         Expect(layout.Saved().IsEmpty && layout.Percent == 100, "clean profile");
+        Expect(layout.Handle("\"avoid-four-status\"") == "avoid-four-on", "opt out by preference");
+        Expect(layout.Handle("\"avoid-four-off\"") == "avoid-four-off", "disable four-card move");
+        Expect(!new AramMayhem.WindowLayout(profile, false).AvoidFour, "remember opt out");
+        Expect(new AramMayhem.WindowLayout(profile, true).AvoidFour, "separate demo preference");
+        Expect(layout.Handle("\"avoid-four-on-x\"") == null && !layout.AvoidFour, "exact commands only");
+        var mode = new AramMayhem.PanelMode();
+        mode.Request("four-blocked", layout.AvoidFour);
+        Expect(!mode.Compact, "disabled");
+        mode.Request("four-end", false);
+        Expect(layout.Handle("\"avoid-four-on\"") == "avoid-four-on", "enable four-card move");
+        mode.Request("four-visible", true);
+        Expect(!mode.Compact, "already visible");
+        mode.Request("four-blocked", true);
+        Expect(mode.Message == "mini-auto", "temporarily make room");
+        for (int i = 0; i < 3; i++) {
+            mode.Request("four-visible", true);
+            Expect(mode.Message == "mini-auto", "stay clear during reroll");
+            mode.Request("four-blocked", true);
+        }
+        mode.Request("four-end", true);
+        Expect(mode.Message == "mini-off", "restore after the row disappears");
+        mode.Request("four-blocked", true);
+        mode.Request("mini-off", true);
+        mode.Request("four-visible", true);
+        mode.Request("four-blocked", true);
+        Expect(!mode.Compact, "manual expansion wins for this offer");
+        mode.Request("four-end", true);
+        mode.Request("four-blocked", true);
+        Expect(mode.Message == "mini-auto", "next row can trigger again");
+        mode.Request("four-end", true);
+        mode.Request("mini-on", true);
+        mode.Request("four-blocked", true);
+        mode.Request("four-end", true);
+        Expect(mode.Message == "mini-on", "keep a manually opened mini window");
+        mode.Request("mini-off", true);
+        mode.Request("arbitrary-command", true);
+        Expect(!mode.Compact, "no unknown window commands");
         var first = AramMayhem.WindowLayout.MainBounds(layout.Saved(), screen, work, 1);
         Expect(first == new Rectangle(12, 0, 584, 900), "top-left");
         var side = new Rectangle(-1920, -100, 1920, 1040);
@@ -47,6 +84,16 @@ public static class LayoutCheck
         var mini = layout.CompactBounds(screen, work, new Size(16, 39), 1, out zoom);
         Expect(mini.Width == 536 && mini.Right == 2560 && mini.Top == 0 && mini.Bottom < 316,
             "QHD readable and clear of the normal icon");
+        var leftWindow = new Rectangle(19, 0, 570, 893);
+        for (int i = 0; i < 4; i++) {
+            var glyph = new Rectangle(435 + i*490, 317, 220, 197);
+            Expect(leftWindow.IntersectsWith(glyph) == (i == 0), "occluded main window");
+            Expect(!mini.IntersectsWith(glyph), "all four exposed");
+        }
+        layout.BeforeCompact = leftWindow;
+        layout.SaveMain(mini);
+        Expect(layout.Saved() == leftWindow, "automatic layout cannot replace main placement");
+        layout.BeforeCompact = Rectangle.Empty;
         Expect(Math.Abs(zoom - 4.0 / 3) < 0.0001, "increase text scale");
         layout.BeforeCompact = moved;
         layout.SaveMain(mini);

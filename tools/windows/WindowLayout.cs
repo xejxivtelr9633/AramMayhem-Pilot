@@ -6,13 +6,48 @@ using System.Text.RegularExpressions;
 
 namespace AramMayhem
 {
+    // Manual mini mode outlives an offer. A temporary one ends with the row,
+    // not when moving the panel exposes the previously hidden card.
+    internal sealed class PanelMode
+    {
+        private bool inRow, dismissed;
+        private string mode = "mini-off";
+        internal bool Compact { get { return mode != "mini-off"; } }
+        internal string Message { get { return mode; } }
+
+        internal void Request(string command, bool allowAvoidance)
+        {
+            switch (command)
+            {
+                case "four-blocked":
+                case "four-visible":
+                    inRow = true;
+                    if (command == "four-blocked" && allowAvoidance && !dismissed && !Compact)
+                        mode = "mini-auto";
+                    break;
+                case "four-end":
+                    inRow = dismissed = false;
+                    if (mode == "mini-auto") mode = "mini-off";
+                    break;
+                case "mini-on":
+                    mode = "mini-on";
+                    break;
+                case "mini-off":
+                    dismissed = inRow;
+                    mode = "mini-off";
+                    break;
+            }
+        }
+    }
+
     // Coordinates are native desktop pixels. No display names or handles are persisted.
     internal sealed class WindowLayout
     {
-        private readonly string mainFile, sizeFile;
+        private readonly string mainFile, sizeFile, avoidFile;
         private static readonly Regex SizeCommand = new Regex(
             @"\A""mini-size-save-([89][05]|1[0-4][05]|150)""\z", RegexOptions.CultureInvariant);
         internal int Percent { get; private set; }
+        internal bool AvoidFour { get; private set; }
         internal Rectangle BeforeCompact { get; set; }
 
         internal WindowLayout(string profile, bool demo)
@@ -20,6 +55,8 @@ namespace AramMayhem
             string prefix = Path.Combine(profile, "config", demo ? "demo-" : "window-");
             mainFile = prefix + "bounds.local.txt";
             sizeFile = prefix + "mini-size.local.txt";
+            avoidFile = prefix + "avoid-four.local.txt";
+            AvoidFour = Read(avoidFile) != "0";
             int n;
             Percent = Int32.TryParse(Read(sizeFile), NumberStyles.None, CultureInfo.InvariantCulture, out n)
                 && n >= 80 && n <= 150 && n % 5 == 0 ? n : 100;
@@ -52,6 +89,16 @@ namespace AramMayhem
         internal string Handle(string json)
         {
             if (String.IsNullOrEmpty(json) || json.Length > 32) return null;
+            if (json == "\"avoid-four-status\"" || json == "\"avoid-four-on\"" || json == "\"avoid-four-off\"")
+            {
+                bool persisted = true;
+                if (json != "\"avoid-four-status\"")
+                {
+                    AvoidFour = json == "\"avoid-four-on\"";
+                    persisted = Write(avoidFile, AvoidFour ? "1" : "0");
+                }
+                return (AvoidFour ? "avoid-four-on" : "avoid-four-off") + (persisted ? "" : "-temporary");
+            }
             bool save = json != "\"mini-size-status\"";
             if (save)
             {

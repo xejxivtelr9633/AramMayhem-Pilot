@@ -91,6 +91,7 @@ async def component():
                 if (data.startsWith("opacity-preview-")) return;
                 if (data === "opacity-status") return this.listener({data:"opacity-100"});
                 if (data === "mini-size-status") return this.listener({data:"mini-size-100"});
+                if (data === "avoid-four-status") return this.listener({data:"avoid-four-on"});
                 if (data.startsWith("mini-size-save-"))
                   return this.listener({data:data.replace("mini-size-save-", "mini-size-")});
                 this.listener({data:data.replace("-status","-off").replace("opacity-save-","opacity-")});
@@ -197,6 +198,135 @@ async def test_compact_scale_only_commits_on_release_and_stays_separate(componen
     await page.evaluate("chrome.webview.listener({data:'mini-size-151'})")
     assert await page.input_value("#mini-size-range") == "150"
     assert await page.evaluate("sent.length") == 0
+
+
+async def test_four_card_window_bridge_reacts_to_geometry_not_scores(component):
+    page = component
+    await page.evaluate("""() => {
+        state.champion={name:"亚索",id:"157"};
+        state.phase="IN_GAME";
+        state.build={champion:state.champion,threat:{ratio_ad:0.4}};
+        state.selected=[null,null,null,null];
+        state.vision={status:"panel",enabled:true,four_cards:"none"};
+        state.offers=[[],[],[],[]];
+        window.reportRow=(kind,status="panel")=>{
+            state.vision.four_cards=kind;
+            state.vision.status=status;
+            document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+        };
+        document.body.style.minHeight="2300px";
+        window.scrollTo(0,362);
+        windowMessages.length=0;
+        reportRow("none");
+        reportRow("visible");
+        reportRow("blocked","paused");
+    }""")
+    assert "four-blocked" not in await page.evaluate("windowMessages")
+    await page.evaluate("""() => {
+        reportRow("blocked");
+        for (let i=0;i<5;i++) reportRow("blocked","active");
+    }""")
+    assert await page.evaluate("windowMessages.filter(m=>m==='four-blocked').length") == 1
+    await page.evaluate("""() => {
+        chrome.webview.listener({data:"mini-auto"});
+        reportRow("visible");
+        reportRow("visible","active");
+    }""")
+    assert await page.is_visible("#mini-strip")
+    assert "自动避让" in await page.inner_text("#mini-title")
+    assert "本轮" in await page.get_attribute("#mini", "title")
+    assert await page.evaluate("windowMessages.at(-1)") == "four-visible"
+    assert await page.evaluate("scrollY") == 0
+    await page.evaluate("""() => {
+        state.reviewing=true;
+        reportRow("none","active");
+        chrome.webview.listener({data:"mini-off"});
+    }""")
+    assert await page.evaluate("windowMessages.at(-1)") == "four-end"
+    assert not await page.is_visible("#mini-strip")
+    assert await page.evaluate("scrollY") == 362
+    assert not await page.evaluate("sent.length")
+
+
+async def test_four_card_setting_and_open_dialog_protect_manual_work(component):
+    page = component
+    await page.evaluate("""() => {
+        state.champion={name:"亚索",id:"157"};
+        state.phase="IN_GAME";
+        state.build={champion:state.champion,threat:{ratio_ad:0.4}};
+        state.selected=[null,null,null,null];
+        state.vision={status:"panel",enabled:true,four_cards:"blocked"};
+        $('settings').onclick();
+        windowMessages.length=0;
+        document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+    }""")
+    assert await page.is_visible("#avoid-four-setting")
+    assert await page.is_checked("#avoid-four")
+    assert "four-blocked" not in await page.evaluate("windowMessages")
+    await page.evaluate("$('avoid-four').click()")
+    assert "avoid-four-off" in await page.evaluate("windowMessages")
+    assert not await page.is_checked("#avoid-four")
+    await page.evaluate("$('coach-settings').close()")
+    await page.evaluate("document.dispatchEvent(new CustomEvent('pilot-state',{detail:state}))")
+    assert "four-blocked" not in await page.evaluate("windowMessages")
+    await page.evaluate("""() => {
+        $('settings').onclick();
+        $('avoid-four').click();
+    }""")
+    assert await page.is_checked("#avoid-four")
+    assert "four-blocked" not in await page.evaluate("windowMessages")
+    await page.evaluate("$('coach-settings').close()")
+    await page.wait_for_function("windowMessages.includes('four-blocked')")
+    await page.evaluate("chrome.webview.listener({data:'avoid-four-off-temporary'})")
+    assert "仅本次生效" in await page.evaluate("historyLog.at(-1)")
+    assert not await page.evaluate("sent.length")
+
+
+async def test_four_card_reroll_placeholders_in_full_and_temporary_panel(component, db):
+    page = component
+    labels = [db["augments"][key]["name"] for key in ("3086", "1373", "1038", "2140", "1048")]
+    await page.evaluate(
+        """labels => {
+        byID=Object.fromEntries(labels.map((name,i)=>[String(i+1),{name,id:String(i+1),rarity:'Gold'}]));
+        const cards=labels.map((name,i)=>({id:String(i+1),value:60-i*5,best:!i,reason:'本局推荐',
+          games:480,win_rate:.529,tier:'high'}));
+        state.champion={name:'亚索',id:'157'};
+        state.phase='IN_GAME';
+        state.selected=[null,null,null,null];
+        state.build={champion:state.champion,threat:{ratio_ad:0.4},slots:[]};
+        state.vision={status:'active',enabled:true,four_cards:'visible'};
+        $('sample-cards').hidden=false;
+        window.reroll = (slot,ready) => {
+            state.offers=cards.slice(0,4).map((c,i)=>i===slot ? (ready ? [cards[4]] : []) : [c]);
+            paintAugments();
+            document.dispatchEvent(new CustomEvent('pilot-state',{detail:state}));
+        };
+        reroll(0,false);
+        chrome.webview.listener({data:'mini-auto'});
+    }""",
+        labels,
+    )
+    for slot in range(4):
+        await page.evaluate("slot=>reroll(slot,false)", slot)
+        assert await page.locator("#quick-mount .quick-list").count() == 4
+        assert await page.locator("#mini-offers.four-offers button").count() == 4
+        assert (
+            await page.locator("#quick-mount .quick-list").nth(slot).locator(".waiting").count()
+            == 1
+        )
+        assert (
+            await page.locator("#mini-offers button").nth(slot).get_attribute("data-lock") is None
+        )
+        await page.evaluate("slot=>reroll(slot,true)", slot)
+        expected = [str(i + 1) if i != slot else "5" for i in range(4)]
+        for group in ("#mini-offers", "#quick-mount"):
+            assert (
+                await page.locator(group + " [data-lock]").evaluate_all(
+                    "nodes=>nodes.map(x=>x.dataset.lock)"
+                )
+                == expected
+            )
+    assert "mini-off" not in await page.evaluate("windowMessages")
 
 
 async def test_sync_progress_shows_counts_and_recovers_after_error(component):

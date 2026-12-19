@@ -18,6 +18,8 @@ namespace AramMayhem
         // Keep the native title bar so the window can be repositioned normally.
         private sealed class CompactWindow
         {
+            private readonly PanelMode mode = new PanelMode();
+            internal bool Deferred { get; private set; }
             private bool compact;
             private FormWindowState state;
             private bool maximize;
@@ -56,7 +58,7 @@ namespace AramMayhem
                     Math.Min(target.Height, (int)(145 * dpi * factor) + chrome.Height));
             }
 
-            internal void SetSize(MainWindow host, CoreWebView2 browser, string command)
+            internal void Preference(MainWindow host, CoreWebView2 browser, string command)
             {
                 int before = host.LayoutSettings.Percent;
                 string reply = host.LayoutSettings.Handle(command);
@@ -65,14 +67,21 @@ namespace AramMayhem
                 browser.PostWebMessageAsString(reply);
             }
 
-            internal void Set(MainWindow host, CoreWebView2 browser, bool? requested)
+            internal void Set(MainWindow host, CoreWebView2 browser, string command)
             {
-                if (requested.HasValue && requested.Value != compact)
+                string previous = mode.Message;
+                mode.Request(command, host.LayoutSettings.AvoidFour);
+                // Never bring a minimized window back to the foreground for a resize.
+                Deferred = mode.Compact != compact && host.WindowState == FormWindowState.Minimized;
+                if (Deferred) return;
+                if (mode.Compact != compact)
                 {
-                    if (requested.Value)
+                    if (mode.Compact)
                     {
                         state = host.WindowState;
-                        host.WindowState = FormWindowState.Normal;
+                        // Normal windows can move without calling ShowWindow, which
+                        // could take focus away from the game during a reroll.
+                        if (state != FormWindowState.Normal) host.WindowState = FormWindowState.Normal;
                         host.LayoutSettings.BeforeCompact = host.Bounds;
                         maximize = host.MaximizeBox;
                         host.MaximizeBox = false;
@@ -81,7 +90,7 @@ namespace AramMayhem
                     }
                     else
                     {
-                        host.WindowState = FormWindowState.Normal;
+                        if (host.WindowState != FormWindowState.Normal) host.WindowState = FormWindowState.Normal;
                         view.ZoomFactor = zoom;
                         host.MaximizeBox = maximize;
                         Rectangle bounds = host.LayoutSettings.BeforeCompact;
@@ -92,9 +101,10 @@ namespace AramMayhem
                         host.LayoutSettings.BeforeCompact = Rectangle.Empty;
                         if (state == FormWindowState.Maximized) host.WindowState = state;
                     }
-                    compact = requested.Value;
+                    compact = mode.Compact;
                 }
-                browser.PostWebMessageAsString(compact ? "mini-on" : "mini-off");
+                if (command == "mini-status" || mode.Message != previous)
+                    browser.PostWebMessageAsString(mode.Message);
             }
         }
 
@@ -175,6 +185,12 @@ namespace AramMayhem
                 host.TopMost = File.Exists(marker);
                 var compact = new CompactWindow(view);
                 var opacity = new WindowOpacity(RuntimeFiles.Profile, demo);
+                host.Resize += delegate
+                {
+                    if (compact.Deferred && host.WindowState != FormWindowState.Minimized &&
+                        !token.IsCancellationRequested && !view.IsDisposed)
+                        compact.Set(host, browser, "mini-status");
+                };
                 browser.WebMessageReceived += delegate(object sender, CoreWebView2WebMessageReceivedEventArgs args)
                 {
                     if (args.Source != address || token.IsCancellationRequested) return;
@@ -184,14 +200,19 @@ namespace AramMayhem
                         case "\"pin-status\"": PinWindow(host, browser, marker, "pin-status"); break;
                         case "\"pin-on\"": PinWindow(host, browser, marker, "pin-on"); break;
                         case "\"pin-off\"": PinWindow(host, browser, marker, "pin-off"); break;
-                        case "\"mini-status\"": compact.Set(host, browser, null); break;
-                        case "\"mini-on\"": compact.Set(host, browser, true); break;
-                        case "\"mini-off\"": compact.Set(host, browser, false); break;
+                        case "\"mini-status\"":
+                        case "\"mini-on\"":
+                        case "\"mini-off\"":
+                        case "\"four-blocked\"":
+                        case "\"four-visible\"":
+                        case "\"four-end\"":
+                            compact.Set(host, browser, args.TryGetWebMessageAsString());
+                            break;
                         default:
                             string reply = opacity.Handle(args.WebMessageAsJson,
                                 delegate(double value) { host.Opacity = value; });
                             if (reply != null) browser.PostWebMessageAsString(reply);
-                            else compact.SetSize(host, browser, args.WebMessageAsJson);
+                            else compact.Preference(host, browser, args.WebMessageAsJson);
                             break;
                     }
                 };

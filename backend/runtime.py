@@ -82,6 +82,7 @@ class Runtime:
         self.screen = None
         self.screen_lock = asyncio.Lock()
         self.vision_status = "waiting" if settings.enable_icon_matcher else "off"
+        self.four_cards = "none"
         self.ocr_status = "off"
         self.detected: list[list[str]] = []
         self.review: list[list[str]] = []
@@ -297,6 +298,7 @@ class Runtime:
                 await self.screen.close()
                 self.screen = None
             self.vision_status = "off"
+            self.four_cards = "none"
             self.ocr_status = "off"
             if self.settings.enable_icon_matcher:
                 if self.mock:
@@ -318,6 +320,7 @@ class Runtime:
                             self.receive_vision_status,
                             windows_ocr=self.settings.windows_ocr_fallback,
                             on_ocr_status=self.receive_ocr_status,
+                            on_four_cards=self.receive_four_cards,
                         )
                         self.screen.start()
                     except (ImportError, OSError, ValueError, RuntimeError):
@@ -327,7 +330,14 @@ class Runtime:
 
     def receive_vision_status(self, status):
         self.vision_status = status
+        if status in ("off", "waiting", "unavailable", "display"):
+            self.four_cards = "none"
         self.recompute()
+
+    def receive_four_cards(self, state):
+        if self.flow.state == State.IN_GAME and self.live and self.settings.enable_icon_matcher:
+            self.four_cards = state
+            self.recompute()
 
     def receive_ocr_status(self, status):
         self.ocr_status = status
@@ -608,6 +618,7 @@ class Runtime:
         if reset or phase != State.IN_GAME or not self.live:
             self.detected = []
             self.review = []
+            self.four_cards = "none"
         self._expire_review()
         if reset or (phase != before and phase != State.IN_GAME):
             if self.coach:
@@ -650,6 +661,7 @@ class Runtime:
             "auto_ids": sorted(self.auto_ids),
             "vision": {
                 "status": self.vision_status,
+                "four_cards": self.four_cards,
                 "ocr_status": self.ocr_status,
                 "enabled": self.settings.enable_icon_matcher,
                 "auto_record": self.settings.enable_auto_record,
