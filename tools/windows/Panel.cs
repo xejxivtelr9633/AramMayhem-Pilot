@@ -169,6 +169,7 @@ namespace AramMayhem
                     demo ? "demo.pinned" : "window.pinned");
                 host.TopMost = File.Exists(marker);
                 var compact = new CompactWindow(view);
+                var opacity = new WindowOpacity(RuntimeFiles.Profile, demo);
                 browser.WebMessageReceived += delegate(object sender, CoreWebView2WebMessageReceivedEventArgs args)
                 {
                     if (args.Source != address || token.IsCancellationRequested) return;
@@ -181,6 +182,11 @@ namespace AramMayhem
                         case "\"mini-status\"": compact.Set(host, browser, null); break;
                         case "\"mini-on\"": compact.Set(host, browser, true); break;
                         case "\"mini-off\"": compact.Set(host, browser, false); break;
+                        default:
+                            string reply = opacity.Handle(args.WebMessageAsJson,
+                                delegate(double value) { host.Opacity = value; });
+                            if (reply != null) browser.PostWebMessageAsString(reply);
+                            break;
                     }
                 };
                 var loaded = new TaskCompletionSource<bool>();

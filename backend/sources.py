@@ -6,10 +6,12 @@ import hashlib
 import json
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 import httpx
+
+from backend.progress import Progress, Reporter, silent
 
 GITHUB = "https://raw.githubusercontent.com/czgreat/aramhex-data"
 CDRAGON = "https://raw.communitydragon.org/latest"
@@ -43,15 +45,18 @@ def download(client: httpx.Client, url: str, checksum: str | None = None) -> byt
     raise AssertionError
 
 
-def fetch_sources(client: httpx.Client) -> dict[str, Any]:
+def fetch_sources(client: httpx.Client, progress: Reporter = silent) -> dict[str, Any]:
+    progress(Progress("meta", 0, 2))
     latest = json.loads(download(client, f"{GITHUB}/main/latest.json"))
     path, seq = latest["path"], int(latest["seq"])
     if latest["mode"] != "normal" or not re.fullmatch(r"patches/\d+\.\d+/normal", path):
         raise ValueError("仅支持常规模式的数据")
     root = f"{GITHUB}/data-v{seq}/{path}"
+    progress(Progress("meta", 1, 2))
     meta = json.loads(download(client, f"{root}/meta.json", latest["files"]["meta.json"]["sha256"]))
     if meta["patch"] != latest["patch"] or meta["mode"] != "normal" or meta["schema_version"] != 1:
         raise ValueError("统计版本不一致")
+    progress(Progress("meta", 2, 2))
     tables = ["augments.json"]
     for tier in TIERS:
         prefix = "" if tier == "all" else f"bands/{tier}/"
@@ -76,5 +81,13 @@ def fetch_sources(client: httpx.Client) -> dict[str, Any]:
             raise ValueError("统计文件清单与元数据不一致")
         return key, json.loads(download(client, f"{root}/{key}", checksum))
 
+    keys = [*STATIC, *tables]
+    progress(Progress("tables", 0, len(keys)))
+    result = {}
     with ThreadPoolExecutor(max_workers=6) as pool:
-        return {"meta": meta, "latest": latest, **dict(pool.map(get, [*STATIC, *tables]))}
+        jobs = [pool.submit(get, key) for key in keys]
+        for done, job in enumerate(as_completed(jobs), 1):
+            key, payload = job.result()
+            result[key] = payload
+            progress(Progress("tables", done, len(keys)))
+    return {"meta": meta, "latest": latest, **{key: result[key] for key in keys}}

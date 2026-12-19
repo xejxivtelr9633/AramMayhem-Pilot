@@ -240,7 +240,7 @@ def create_app(
     async def mock_phase(body: MockPhase):
         if not app.state.pilot.mock:
             raise HTTPException(status_code=404, detail="未开启模拟模式")
-        app.state.pilot.mock_phase(body.phase)
+        app.state.pilot.mock_phase(body.phase, opening=body.opening)
         return app.state.pilot.snapshot
 
     @app.get("/api/panel")

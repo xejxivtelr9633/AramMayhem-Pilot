@@ -26,6 +26,7 @@ async def component():
     header = part(index, '<header class="topbar">', "</header>").replace('src="/web/mark.svg"', "")
     settings = part(index, '<dialog class="panel modal settings-modal"', "</dialog>")
     release = part(index, '<aside id="update-note"', "</aside>")
+    syncing = part(index, '<div id="sync-note"', "</div>")
     calibration = part(index, '<dialog class="panel modal" id="calibration"', "</dialog>")
     augments = part(index, '<section class="panel augments">', '<div class="search-bar')
     draft = part(index, '<section id="draft"', '<div id="ingame"')
@@ -42,10 +43,13 @@ async def component():
             f"<style>{styles}</style><body>{header}</header>{settings}</dialog>"
             f"{calibration}</dialog>{mini}</aside>"
             '<button id="open-settings"></button><button id="profile-folder" hidden></button>'
-            f'<main class="shell">{release}</aside>{draft}<div id="sample-cards" hidden>{augments}</section></div></main></body></html>'
+            f'<main class="shell">{syncing}</div>{release}</aside>{draft}<div id="sample-cards" hidden>{augments}</section></div></main></body></html>'
         )
         await page.add_script_tag(content=part(source, "const $ =", "function setNotice("))
         await page.add_script_tag(content=part(source, "function art(", "async function jsonAPI("))
+        await page.add_script_tag(
+            content=part(source, "function paintSync(", "function paintContext(")
+        )
         await page.add_script_tag(
             content=part(source, "let benchPreview", "function paintThreats()")
         )
@@ -79,9 +83,15 @@ async def component():
               return {state:{...state, coach:{enabled:sent.at(-1)[1].enabled}}};
             }
             window.chrome = window.chrome || {};
+            const windowMessages = [];
             window.chrome.webview = {
               addEventListener(_,handler){this.listener=handler;},
-              postMessage(data){this.listener({data:data.replace("-status","-off")});}
+              postMessage(data){
+                windowMessages.push(data);
+                if (data.startsWith("opacity-preview-")) return;
+                if (data === "opacity-status") return this.listener({data:"opacity-100"});
+                this.listener({data:data.replace("-status","-off").replace("opacity-save-","opacity-")});
+              }
             };
         """
         )
@@ -96,6 +106,70 @@ async def component():
             assert not errors
         finally:
             await browser.close()
+
+
+async def test_opacity_preview_save_restore_and_compact(component):
+    page = component
+    await page.evaluate("$('settings').onclick()")
+    assert await page.is_visible("#window-opacity")
+    assert await page.input_value("#opacity-range") == "100"
+    await page.evaluate("""() => {
+        const range=$('opacity-range');
+        range.value=65;
+        range.oninput();
+    }""")
+    assert await page.evaluate("windowMessages.at(-1)") == "opacity-preview-65"
+    assert await page.inner_text("#opacity-value") == "65%"
+    await page.evaluate("$('opacity-range').onchange()")
+    assert await page.evaluate("windowMessages.at(-1)") == "opacity-save-65"
+    assert await page.input_value("#quick-opacity-range") == "65"
+    if os.getenv("PILOT_COMPONENT_SHOTS"):
+        await page.locator("#coach-settings").screenshot(path=ROOT / ".build" / "opacity-main.png")
+    await page.evaluate("""() => {
+        $('coach-settings').close();
+        state.champion={name:"金克丝",id:"222"};
+        state.phase="IN_GAME";
+        state.build={champion:state.champion,threat:{ratio_ad:0.5}};
+        state.selected=[null,null,null,null];
+        $('mini').onclick();
+        $('mini-opacity').onclick();
+    }""")
+    assert await page.is_visible("#quick-opacity")
+    for w, h in ((380, 216), (310, 164)):
+        await page.set_viewport_size({"width": w, "height": h})
+        assert await page.evaluate("""$('quick-opacity').getBoundingClientRect().right <= innerWidth &&
+            $('quick-opacity').scrollWidth <= $('quick-opacity').clientWidth""")
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.screenshot(path=ROOT / ".build" / f"opacity-{w}.png")
+    await page.evaluate("$('quick-opacity-reset').onclick()")
+    assert await page.evaluate("windowMessages.at(-1)") == "opacity-save-100"
+    assert await page.input_value("#opacity-range") == "100"
+    await page.evaluate("$('mini').onclick()")
+    assert not await page.is_visible("#quick-opacity")
+    await page.evaluate("chrome.webview.listener({data:'opacity-47-temporary'})")
+    assert await page.input_value("#opacity-range") == "47"
+    assert "仅本次生效" in await page.evaluate("historyLog.at(-1)")
+    assert await page.evaluate("sent.length") == 0
+
+
+async def test_sync_progress_shows_counts_and_recovers_after_error(component):
+    page = component
+    await page.evaluate("""() => {
+        state.sync={running:true,percent:42,message:"下载并校验数据文件 · 16/20"};
+        paintSync();
+    }""")
+    assert await page.is_visible("#sync-note") and await page.is_disabled("#sync")
+    assert "16/20" in await page.inner_text("#sync-note")
+    assert await page.get_attribute("#sync-progress", "value") == "42"
+    assert await page.inner_text("#sync-text") == "同步 42%"
+    for width in (1024, 320):
+        await page.set_viewport_size({"width": width, "height": 720})
+        assert await page.evaluate("$('sync-note').scrollWidth<=$('sync-note').clientWidth")
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.locator("#sync-note").screenshot(path=ROOT / ".build" / f"sync-{width}.png")
+    await page.evaluate("state.sync.running=false;paintSync()")
+    assert not await page.is_visible("#sync-note")
+    assert await page.is_enabled("#sync") and await page.inner_text("#sync-text") == "同步数据"
 
 
 async def test_release_notice_is_deferred_and_link_is_pinned(component):
@@ -484,6 +558,35 @@ async def test_isolated_bench_preview(component):
     assert await page.evaluate("state.draft.champion_id==='222' && sent.length===0")
     await page.evaluate("() => {state.draft.bench=[];state.draft.comparison=null;paintDraft()}")
     assert await page.is_hidden("#bench-compare") and await page.evaluate("benchPreview === null")
+
+
+async def test_three_opening_cards_preserve_order_until_local_pick(component):
+    page = component
+    await page.evaluate("""() => {
+        const hand=["拉克丝","金克丝","亚索"].map((name,i)=>({
+          id:["99","222","157"][i], name, title:["光辉女郎","暴走萝莉","疾风剑豪"][i],
+          win_rate:[.487,.524,.543][i], games:12015, best:i===2,augments:["珠光护手","灵魂虹吸"]
+        }));
+        $('draft').hidden=false;
+        state.client_options.quick_swap=true;
+        state.draft={opening:hand,team:[],bench:[{...hand[0],id:"81",name:"伊泽瑞尔"}],
+          champion_id:null,ticket:"inactive-during-choice",comparison:null};
+        paintDraft();
+    }""")
+    assert await page.locator(".opening-main b").all_inner_texts() == ["拉克丝", "金克丝", "亚索"]
+    assert "54.3%" in await page.inner_text(".opening-card.best")
+    assert not await page.locator("#opening button,[data-swap]").count()
+    for w in (1024, 765, 460, 320):
+        await page.set_viewport_size({"width": w, "height": 820})
+        assert await page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.locator("#opening").screenshot(path=ROOT / ".build" / f"opening-{w}.png")
+    await page.evaluate("state.draft.opening.pop();paintDraft()")
+    assert await page.inner_text("#opening-count") == "二选一"
+    await page.evaluate("state.draft.opening=null;state.draft.champion_id='222';paintDraft()")
+    assert not await page.is_visible("#opening")
+    assert await page.locator("#bench-list [data-swap]").count() == 1
+    assert await page.evaluate("sent.length") == 0
 
 
 async def test_isolated_client_switches_and_quick_action(component):

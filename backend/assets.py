@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import os
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -12,6 +13,7 @@ import httpx
 
 from backend.data_sync import load_db
 from backend.paths import DATA
+from backend.progress import Progress, Reporter, silent
 from backend.sources import PLUGIN, download
 
 ASSETS = DATA / "assets"
@@ -29,7 +31,9 @@ def asset_name(path: str) -> str:
     return hashlib.sha256(asset_url(path).encode()).hexdigest()[:24] + ".png"
 
 
-def cache_assets(db: dict, folder: Path = ASSETS, refresh: bool = False) -> tuple[int, int]:
+def cache_assets(
+    db: dict, folder: Path = ASSETS, refresh: bool = False, *, progress: Reporter = silent
+) -> tuple[int, int]:
     folder.mkdir(parents=True, exist_ok=True)
     paths = {
         r["icon"]
@@ -38,6 +42,10 @@ def cache_assets(db: dict, folder: Path = ASSETS, refresh: bool = False) -> tupl
         if r.get("available", True) and r["icon"]
     }
     paths.update(r["small_icon"] for r in db["augments"].values() if r.get("small_icon"))
+    total = len(paths)
+    if not total:
+        return 0, 0
+    progress(Progress("icons", 0, total))
     with httpx.Client(timeout=httpx.Timeout(25, connect=8)) as client:
 
         def store(path: str) -> bool:
@@ -59,7 +67,16 @@ def cache_assets(db: dict, folder: Path = ASSETS, refresh: bool = False) -> tupl
                 return False
 
         with ThreadPoolExecutor(max_workers=6) as worker:
-            return sum(worker.map(store, sorted(paths))), len(paths)
+            jobs = [worker.submit(store, path) for path in sorted(paths)]
+            found = 0
+            next_report = time.monotonic() + 0.2
+            for done, job in enumerate(as_completed(jobs), 1):
+                found += job.result()
+                now = time.monotonic()
+                if done == total or now >= next_report:
+                    progress(Progress("icons", done, total))
+                    next_report = now + 0.2
+            return found, total
 
 
 def manifest(db: dict, folder: Path = ASSETS) -> dict:

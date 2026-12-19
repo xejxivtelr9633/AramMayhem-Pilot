@@ -30,6 +30,7 @@
         <label class="mock" id="mock-switch" hidden>
           <select id="phase" aria-label="模拟场景">
             <option value="IDLE">模拟 · 待机</option>
+            <option value="OPENING">模拟 · 首选英雄</option>
             <option value="CHAMP_SELECT">模拟 · 选人</option>
             <option value="IN_GAME">模拟 · 对局</option>
             <option value="POST_GAME">模拟 · 结算</option>
@@ -43,6 +44,10 @@
                 aria-pressed="false" title="将推荐缩到屏幕右上角" hidden>
           <span data-icon="compact"></span><span id="mini-label">小窗</span>
         </button>
+        <button id="mini-opacity" type="button" class="button" aria-label="调整小窗不透明度"
+                aria-expanded="false" aria-controls="quick-opacity" title="窗口不透明度" hidden>
+          <span data-icon="contrast"></span>
+        </button>
         <button id="pin" class="button flex items-center justify-center gap-2" type="button"
                 aria-label="窗口置顶" aria-pressed="false" title="让助手显示在其他普通窗口上方" hidden>
           <span data-icon="pin"></span><span id="pin-label">置顶</span>
@@ -53,6 +58,11 @@
         </button>
       </div>
     </div>
+    <div id="quick-opacity" class="opacity-card" hidden>
+      <label for="quick-opacity-range">不透明度 <output id="quick-opacity-value">100%</output></label>
+      <input id="quick-opacity-range" type="range" min="30" max="100" value="100" step="1">
+      <button type="button" id="quick-opacity-reset">恢复</button>
+    </div>
   </header>
   <aside id="mini-strip" aria-label="小窗推荐">
     <div id="mini-offers"></div>
@@ -62,7 +72,11 @@
   <main class="shell">
     <div id="banner" class="notice" role="status" hidden></div>
     <div id="connection-note" class="notice" role="status" hidden>连接已中断，正在重连本地服务…</div>
-    <div id="sync-note" class="notice good" role="status" hidden></div>
+    <div id="sync-note" class="notice good" hidden>
+      <span id="sync-stage" role="status"></span>
+      <progress id="sync-progress" aria-label="数据同步进度" value="0" max="100"></progress>
+      <b id="sync-percent">0%</b>
+    </div>
     <aside id="update-note" class="notice good" aria-label="程序更新提醒" hidden>
       <span id="update-summary" role="status"></span>
       <button type="button" id="show-update" aria-haspopup="dialog">查看更新</button>
@@ -83,6 +97,13 @@
     </section>
     <section id="idle" class="panel empty flex flex-col items-center justify-center" hidden></section>
     <section id="draft" class="draft grid gap-4" hidden>
+      <section id="opening" class="panel" aria-label="首选英雄" hidden>
+        <div class="opening-title">
+          <h2><span data-icon="sword"></span>首选英雄<span id="opening-count"></span></h2>
+          <span class="caption" id="opening-hint">请在客户端选择</span>
+        </div>
+        <div id="opening-list" role="list"></div>
+      </section>
       <article class="panel">
         <div class="flex items-center justify-between"><h2><span data-icon="group"></span>我方阵容</h2><span class="caption">按胜率排序</span></div>
         <div id="team-list"></div>
@@ -177,6 +198,15 @@
       <button type="button" data-page="update" aria-pressed="false">程序更新</button>
     </div>
     <section id="client-section" aria-label="客户端设置">
+      <div id="window-opacity" class="opacity-card" hidden>
+        <div>
+          <label for="opacity-range">窗口不透明度 <output id="opacity-value">100%</output></label>
+          <button id="opacity-reset" type="button">恢复不透明</button>
+        </div>
+        <input type="range" id="opacity-range" min="30" max="100" value="100" step="1"
+               aria-describedby="opacity-hint">
+        <small id="opacity-hint">数值越小越透明。主窗口和小窗共用，松手即保存。</small>
+      </div>
       <p class="caption" id="client-mode">仅限海克斯大乱斗。首次使用时两个开关均关闭。</p>
       <label class="setting-switch">
         <span><b>自动接受对局</b><small>找到对局后自动确认一次。离开电脑前请关闭，避免接受后无法参战。</small></span>

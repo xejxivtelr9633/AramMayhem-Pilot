@@ -15,6 +15,7 @@ import httpx
 from pypinyin import lazy_pinyin
 
 from backend.paths import DATABASE
+from backend.progress import Progress, Reporter, silent
 from backend.sources import TIERS, fetch_sources
 from backend.tooltip import TooltipValues
 
@@ -249,10 +250,15 @@ def save_db(db: dict, path: Path = DATABASE) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def sync(path: Path = DATABASE) -> dict:
+def sync(path: Path = DATABASE, *, progress: Reporter = silent) -> dict:
     with httpx.Client(timeout=httpx.Timeout(90, connect=10)) as client:
-        db = normalize(fetch_sources(client))
+        sources = fetch_sources(client, progress)
+    progress(Progress("database", 0, 2))
+    db = normalize(sources)
+    del sources
+    progress(Progress("database", 1, 2))
     save_db(db, path)
+    progress(Progress("database", 2, 2))
     return db
 
 

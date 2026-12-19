@@ -234,11 +234,11 @@ async def test_real_http_and_multitab_websocket(services):
             await server_task
 
 
-async def test_sync_is_nonblocking_and_failure_keeps_state(monkeypatch, services):
+async def test_sync_is_nonblocking_and_failure_keeps_state(monkeypatch, services, fixture_json):
     pilot = Runtime(load_settings(), True, services)
-    pilot.begin()
+    pilot.receive_live(fixture_json("mock_live_allgamedata.json"))
 
-    async def offline(_):
+    async def offline(_, progress):
         await asyncio.sleep(0.05)
         raise httpx.ConnectError("offline")
 

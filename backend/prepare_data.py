@@ -11,10 +11,15 @@ import httpx
 from backend.assets import cache_assets
 from backend.data_sync import load_db, sync
 from backend.paths import DATABASE
+from backend.progress import Progress
 
 
 def prepare(path: Path = DATABASE, *, icons: bool, report=print) -> bool:
     """Reuse a valid local snapshot. Leave a failed refresh intact for the next try."""
+
+    def progress(step: Progress):
+        report(f"{step.message} · {step.percent}%")
+
     if path.exists():
         try:
             db = load_db(path)
@@ -24,16 +29,17 @@ def prepare(path: Path = DATABASE, *, icons: bool, report=print) -> bool:
         db = None
     if db is None:
         report("正在从 GitHub 和 CommunityDragon 获取并校验国服资料…")
-        db = sync(path)
+        db = sync(path, progress=progress)
     folder = path.parent.parent / "assets"
     folder.mkdir(parents=True, exist_ok=True)
     report(f"数据版本 {db['patch']} · 批次 {db['seq']} · 已保存到本机")
     if not icons:
+        report("离线资料准备完毕 · 100%")
         return True
     report("正在缓存图标，首次准备可能需要几分钟…")
     try:
-        found, total = cache_assets(db, folder=folder)
-        report(f"本地图标 {found}/{total}")
+        found, total = cache_assets(db, folder=folder, progress=progress)
+        report(f"本地图标 {found}/{total}" + (" · 100%" if found == total else " · 部分图标未就绪"))
         return found == total
     except (OSError, ValueError, httpx.HTTPError):
         return False

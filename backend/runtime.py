@@ -38,6 +38,7 @@ from backend.models.schemas import (
 )
 from backend.paths import PROFILE, ROOT
 from backend.preferences import Preferences, SettingsError
+from backend.progress import Progress
 from backend.refresh import refresh
 from backend.selection_history import SelectionHistory
 from backend.updates import UpdateChecker
@@ -70,7 +71,7 @@ class Runtime:
         self.misses = 0
         self.match_number = 0
         self.match_start = 0.0
-        self.sync_status = {"running": False, "message": ""}
+        self.sync_status = {"running": False, "message": "", "percent": 0}
         self.listeners: set[asyncio.Queue] = set()
         self.tasks = set()
         self.screen = None
@@ -445,10 +446,16 @@ class Runtime:
                     LOG.debug("本地数据暂不可用（%s）", type(exc).__name__)
                 wait = interval
                 if client is self.client and (
-                    (
-                        self.settings.enable_auto_accept
-                        and self.lcu.phase in {"Matchmaking", "ReadyCheck"}
+                    self.lcu.phase == "ReadyCheck"
+                    or (
+                        self.lcu.phase == "ChampSelect"
+                        and (not self.lcu.session or self.lcu.first_picks is not None)
                     )
+                ):
+                    # The personal opening choice lasts only a few seconds.
+                    wait = min(interval, 0.4)
+                elif client is self.client and (
+                    (self.settings.enable_auto_accept and self.lcu.phase == "Matchmaking")
                     or (self.settings.enable_quick_swap and self.lcu.phase == "ChampSelect")
                 ):
                     wait = min(interval, 0.7)
@@ -473,7 +480,7 @@ class Runtime:
             self.settings.enable_quick_swap = options.quick_swap
             if self.client:
                 self.client.configure(options.auto_accept, options.quick_swap)
-            if self.mock and self.lcu.phase == "ChampSelect":
+            if self.mock and self.lcu.phase == "ChampSelect" and self.lcu.first_picks is None:
                 self.lcu.ticket = secrets.token_urlsafe(18) if options.quick_swap else ""
             elif not options.quick_swap:
                 self.lcu.ticket = ""
@@ -488,6 +495,7 @@ class Runtime:
         draft = self.snapshot["state"]["draft"]
         if (
             not draft
+            or draft.get("opening") is not None
             or not self.lcu.ticket
             or body.ticket != self.lcu.ticket
             or not any(row["id"] == str(body.champion_id) for row in draft["bench"])
@@ -522,15 +530,30 @@ class Runtime:
             self.live = payload
             self.recompute(reset)
 
-    def mock_phase(self, phase: State):
+    def mock_phase(self, phase: State, *, opening: bool = False):
         if not self.mock:
             raise ValueError("仅模拟模式可切换场景")
         self.live = None
         if phase == State.CHAMP_SELECT:
+            session = json.loads((FIXTURES / "mock_champ_select.json").read_bytes())
+            hand = None
+            if opening:
+                me = next(
+                    p for p in session["myTeam"] if p["cellId"] == session["localPlayerCellId"]
+                )
+                bench = session["benchChampions"]
+                hand = (me["championId"], bench[0]["championId"], bench[1]["championId"])
+                me["championId"] = 0
+                session["benchChampions"] = bench[2:]
+                session["allowSubsetChampionPicks"] = True
             self.lcu = LCUSample(
                 "ChampSelect",
-                json.loads((FIXTURES / "mock_champ_select.json").read_bytes()),
-                ticket=secrets.token_urlsafe(18) if self.settings.enable_quick_swap else "",
+                session,
+                ticket=secrets.token_urlsafe(18)
+                if self.settings.enable_quick_swap and not opening
+                else "",
+                first_picks=hand,
+                swap_hint="请先在客户端完成首次选择" if opening else "",
             )
         elif phase == State.IN_GAME:
             self.lcu = LCUSample("InProgress")
@@ -609,8 +632,14 @@ class Runtime:
             "thresholds": self.settings.thresholds.model_dump(),
         }
         if phase == State.CHAMP_SELECT:
-            draft = rank_select(self.lcu.session or {}, self.svc.advisor, self.tier)
-            draft["ticket"] = self.lcu.ticket if self.settings.enable_quick_swap else ""
+            draft = rank_select(
+                self.lcu.session or {}, self.svc.advisor, self.tier, self.lcu.first_picks
+            )
+            draft["ticket"] = (
+                self.lcu.ticket
+                if self.settings.enable_quick_swap and self.lcu.first_picks is None
+                else ""
+            )
             draft["swap_hint"] = self.lcu.swap_hint if self.settings.enable_quick_swap else ""
             snap.update(draft=draft, champion=db["champions"].get(draft["champion_id"]))
         elif phase == State.IN_GAME and self.live:
@@ -657,11 +686,13 @@ class Runtime:
             except (KeyError, TypeError, ValueError, AttributeError, RuntimeError):
                 LOG.debug("战术参谋暂不可用")
 
-    def publish(self, snap: dict):
+    def publish(self, snap: dict, *, progress_only: bool = False):
         if self.snapshot.get("state") == snap:
             return
         self.revision += 1
         self.snapshot = {"revision": self.revision, "state": snap}
+        if progress_only:
+            self.snapshot["progress_only"] = True
         # A slow browser can miss intermediate states, never the latest full snapshot.
         for queue in self.listeners:
             if queue.full():
@@ -740,13 +771,26 @@ class Runtime:
     def request_sync(self):
         if self.sync_status["running"]:
             return
-        self.sync_status = {"running": True, "message": "正在校验最新数据，当前推荐仍可使用"}
+        self.sync_status = Progress("meta", 0, 2).status()
         self.recompute()
         self.spawn(self._sync())
 
+    def _sync_progress(self, step: Progress):
+        if not self.sync_status["running"] or step.percent < self.sync_status["percent"]:
+            return
+        self.sync_status = step.status()
+        self.publish({**self.snapshot["state"], "sync": dict(self.sync_status)}, progress_only=True)
+
     async def _sync(self):
+        loop = asyncio.get_running_loop()
+
+        def icons_progress(step: Progress):
+            with suppress(RuntimeError):
+                loop.call_soon_threadsafe(self._sync_progress, step)
+
+        applied = False
         try:
-            fresh = await refresh(self.svc.db)
+            fresh = await refresh(self.svc.db, self._sync_progress)
             changed = fresh is not self.svc.db
             replacement = (
                 await asyncio.to_thread(Services, fresh, self.settings) if changed else self.svc
@@ -755,16 +799,23 @@ class Runtime:
             if self.coach:
                 self.coach.engine = replacement.engine
             self.selection = Selection(replacement.advisor.cards, self.selection.slots)
-            self.sync_status["message"] = "数据已更新，正在补全本地图标"
+            applied = True
+            self.sync_status = Progress("load", 1, 1).status()
             self.recompute()
-            found, count = await asyncio.to_thread(cache_assets, fresh)
+            found, count = await asyncio.to_thread(cache_assets, fresh, progress=icons_progress)
+            self._sync_progress(Progress("index", 0, 1))
             self.svc.assets = await asyncio.to_thread(manifest, fresh)
             if self.settings.enable_icon_matcher and not self.mock and changed:
                 self.detected = []
                 await self._start_screen()
-            message = "已同步到最新版本" if found == count else "数据已同步，部分图标暂不可用"
+            self._sync_progress(Progress("index", 1, 1))
+            message = f"同步完成 100% · 图标就绪 {found}/{count}"
+            if found < count:
+                message = f"数据已同步 · 图标就绪 {found}/{count}，稍后可再次同步补齐"
+            percent = 100
         except (httpx.HTTPError, OSError, ValueError, RuntimeError, TypeError, KeyError) as exc:
             LOG.debug("同步失败（%s）", type(exc).__name__)
-            message = "同步未完成，继续使用本地数据"
-        self.sync_status = {"running": False, "message": message}
+            message = "数据已同步，图标更新未完成" if applied else "同步未完成，继续使用本地数据"
+            percent = self.sync_status["percent"]
+        self.sync_status = {"running": False, "message": message, "percent": percent}
         self.recompute()

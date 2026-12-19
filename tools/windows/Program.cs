@@ -81,6 +81,7 @@ namespace AramMayhem
         private readonly Panel cover = new Panel();
         private readonly Panel center = new Panel();
         private readonly Label status = new Label();
+        private readonly ProgressBar dataProgress = new ProgressBar();
         private readonly Button folder = new Button();
         private readonly Button browser = new Button();
         private readonly string caption = Program.Name + " v" +
@@ -134,6 +135,10 @@ namespace AramMayhem
             status.TextAlign = ContentAlignment.MiddleCenter;
             status.Bounds = new Rectangle(0, (int)(118 * scale), center.Width, (int)(60 * scale));
             center.Controls.Add(status);
+            dataProgress.Bounds = new Rectangle((int)(105 * scale), (int)(182 * scale),
+                (int)(350 * scale), (int)(8 * scale));
+            dataProgress.Visible = false;
+            center.Controls.Add(dataProgress);
             AddButton(folder, "打开配置目录", 125, scale);
             AddButton(browser, "在浏览器中打开", 287, scale);
             folder.Click += delegate { Program.Open(RuntimeFiles.Profile); };
@@ -179,6 +184,7 @@ namespace AramMayhem
             Text = caption + " · 启动提示";
             cover.BringToFront();
             cover.Visible = true;
+            dataProgress.Visible = false;
             status.Text = message;
             folder.Visible = Directory.Exists(RuntimeFiles.Profile);
             browser.Visible = address != null;
@@ -195,7 +201,11 @@ namespace AramMayhem
             CancellationToken token = lifetime.Token;
             var report = new Progress<string>(delegate(string message)
             {
-                if (!stopping && address == null) status.Text = message;
+                if (stopping || address != null) return;
+                status.Text = message;
+                var match = System.Text.RegularExpressions.Regex.Match(message, @" · ([0-9]{1,3})%\z");
+                dataProgress.Visible = match.Success;
+                if (match.Success) dataProgress.Value = Math.Min(100, Int32.Parse(match.Groups[1].Value));
             });
             try
             {
@@ -208,6 +218,7 @@ namespace AramMayhem
                 }
                 token.ThrowIfCancellationRequested();
                 status.Text = "正在加载国服数据…";
+                dataProgress.Visible = false;
                 address = await Program.Server.StartAsync(Program.Demo, Program.Port, token);
                 token.ThrowIfCancellationRequested();
                 Program.Server.Stopped += delegate

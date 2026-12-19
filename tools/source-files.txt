@@ -30,6 +30,7 @@ backend/models/schemas.py
 backend/paths.py
 backend/preferences.py
 backend/prepare_data.py
+backend/progress.py
 backend/refresh.py
 backend/runtime.py
 backend/selection_history.py
@@ -73,8 +74,10 @@ tests/test_draft.py
 tests/test_preferences.py
 tests/test_prepare_data.py
 tests/test_release.py
+tests/test_sync_progress.py
 tests/test_updates.py
 tests/test_vision_matcher.py
+tests/test_window_opacity.py
 tools/__init__.py
 tools/build_windows.py
 tools/calibrate_roi.py
@@ -88,6 +91,7 @@ tools/windows/Panel.cs
 tools/windows/PilotServer.cs
 tools/windows/Program.cs
 tools/windows/RuntimeFiles.cs
+tools/windows/WindowOpacity.cs
 tools/windows/app.manifest
 tools/windows_host.py
 web/TAILWIND-LICENSE.txt

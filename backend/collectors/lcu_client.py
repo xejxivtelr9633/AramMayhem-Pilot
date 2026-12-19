@@ -17,6 +17,8 @@ PHASE = "/lol-gameflow/v1/gameflow-phase"
 GAMEFLOW = "/lol-gameflow/v1/session"
 READY = "/lol-matchmaking/v1/ready-check"
 SELECT = "/lol-champ-select/v1/session"
+SUBSET = "/lol-lobby-team-builder/champ-select/v1/subset-champion-list"
+PICKABLE = "/lol-champ-select/v1/pickable-champion-ids"
 MAYHEM_QUEUE = 2400
 
 
@@ -65,6 +67,8 @@ class LCUSample:
     ready: str = ""
     ticket: str = ""
     swap_hint: str = ""
+    # None outside the opening pick, () while the client is dealing the cards.
+    first_picks: tuple[int, ...] | None = None
 
     @property
     def connected(self):
@@ -155,6 +159,58 @@ def bench_rows(session: dict) -> list[dict]:
     return result
 
 
+def choosing_first(session: dict, *, mayhem: bool = False) -> bool:
+    """Opening ARAM champion cards are private to the local player, unlike the bench."""
+    subset = session.get("allowSubsetChampionPicks") is True
+    if not (subset or session.get("benchEnabled") is True or mayhem):
+        return False
+    if session.get("isSpectating") or session.get("skipChampionSelect"):
+        return False
+    timer = session.get("timer")
+    if isinstance(timer, dict) and timer.get("phase") in {
+        "FINALIZATION",
+        "GAME_STARTING",
+        "INACTIVE",
+    }:
+        return False
+    cell = session.get("localPlayerCellId")
+    if type(cell) is not int or cell < 0:
+        # The personal endpoint can already be ready before myTeam is populated.
+        return cell is None and (subset or mayhem)
+    active = False
+    actions = session.get("actions")
+    for group in actions if isinstance(actions, list) else ():
+        for action in group if isinstance(group, list) else ():
+            if (
+                not isinstance(action, dict)
+                or action.get("actorCellId") != cell
+                or action.get("type") != "pick"
+            ):
+                continue
+            if action.get("completed") is True:
+                return False
+            if action.get("isInProgress") is True and action.get("completed") is False:
+                active = True
+    team = session.get("myTeam")
+    for row in team if isinstance(team, list) else ():
+        if isinstance(row, dict) and row.get("cellId") == cell:
+            # A hover can populate championId while the local pick is still open.
+            return active or row.get("championId") in (None, 0, "0", -1)
+    return active or subset or mayhem
+
+
+def champion_cards(raw: object) -> tuple[int, ...]:
+    # Never treat a general roster, malformed response or duplicate as a hand.
+    if (
+        isinstance(raw, list)
+        and len(raw) in (2, 3)
+        and all(type(cid) is int and 0 < cid <= 99999 for cid in raw)
+        and len(set(raw)) == len(raw)
+    ):
+        return tuple(raw)
+    return ()
+
+
 def seat(session: dict) -> tuple[str, int, int] | None:
     """Identify the local pick, excluding spectators, custom and closed benches."""
     cell = session.get("localPlayerCellId")
@@ -166,6 +222,7 @@ def seat(session: dict) -> tuple[str, int, int] | None:
         or session.get("isSpectating")
         or session.get("isCustomGame")
         or session.get("skipChampionSelect")
+        or choosing_first(session)
         or not isinstance(timer, dict)
         or timer.get("phase") in {"GAME_STARTING", "INACTIVE"}
         or (timer.get("isInfinite") is False and timer.get("adjustedTimeLeftInPhase") == 0)
@@ -277,6 +334,22 @@ class LCUClient:
         except (httpx.HTTPError, OSError, ValueError):
             return LCUSample("ReadyCheck", ready=self._attempt or "unknown")
 
+    async def _champion_cards(self, creds: Credentials, session: dict) -> tuple[int, ...]:
+        for path in (SUBSET, PICKABLE):
+            try:
+                async with asyncio.timeout(0.35):
+                    cards = champion_cards(await self._read(creds, path))
+                if cards and path == PICKABLE:
+                    public = {int(row["championId"]) for row in bench_rows(session)}
+                    if public.intersection(cards):
+                        continue
+                if cards:
+                    return cards
+            except (httpx.HTTPError, OSError, ValueError):
+                # Older clients can lack the subset endpoint. Keep the draft and bench live.
+                continue
+        return ()
+
     async def _draft(self, creds: Credentials) -> LCUSample:
         try:
             session = await self._read(creds, SELECT)
@@ -285,6 +358,16 @@ class LCUClient:
                 raise
             session = None
         sample = LCUSample("ChampSelect", session if isinstance(session, dict) else None)
+        session = sample.session or {}
+        opening = choosing_first(session)
+        if session and not opening and choosing_first(session, mayhem=True):
+            # Some clients enable the bench only after the opening hand.
+            opening = await self._mayhem(creds, "ChampSelect")
+        if opening:
+            self._revoke()
+            sample.first_picks = await self._champion_cards(creds, session)
+            sample.swap_hint = "请先在客户端完成首次选择"
+            return sample
         key = seat(sample.session or {})
         if not self.quick_swap or not key:
             self._revoke()
@@ -382,10 +465,25 @@ class LCUClient:
         await self.http.aclose()
 
 
-def rank_select(session: dict, advisor, tier: str) -> dict:
+def rank_select(
+    session: dict, advisor, tier: str, first_picks: tuple[int, ...] | None = None
+) -> dict:
     heroes = advisor.db["tiers"][tier]["heroes"]
     local = session.get("localPlayerCellId")
     champion_id = None
+
+    def entry(key: str, me: bool = False) -> dict:
+        champion = advisor.champions.get(key)
+        record = heroes.get(key, {})
+        return {
+            "id": key,
+            "name": champion["name"] if champion else "英雄 " + key,
+            "title": champion["title"] if champion else "暂无资料",
+            "win_rate": record.get("win_rate"),
+            "games": record.get("games", 0),
+            "low_sample": record.get("low_sample", True),
+            "me": me,
+        }
 
     def rank(rows: list[dict], team: bool) -> list[dict]:
         nonlocal champion_id
@@ -399,26 +497,31 @@ def rank_select(session: dict, advisor, tier: str) -> dict:
                 continue
             me = team and local is not None and local == row.get("cellId")
             if me:
+                if first_picks is not None:
+                    continue
                 champion_id = key
-            record = heroes.get(key, {})
-            result.append(
-                {
-                    "id": key,
-                    "name": champion["name"],
-                    "title": champion["title"],
-                    "win_rate": record.get("win_rate"),
-                    "games": record.get("games", 0),
-                    "low_sample": record.get("low_sample", True),
-                    "me": me,
-                }
-            )
+            result.append(entry(key, me))
         return sorted(result, key=lambda r: (r["win_rate"] or 0, r["games"]), reverse=True)
 
     team = rank(session.get("myTeam") or [], True)
     bench = rank(bench_rows(session), False)
+    opening = None
+    if first_picks is not None:
+        # Preserve client order. Highlight reliable leaders without moving their cards.
+        opening = [entry(str(cid)) for cid in first_picks]
+        rates = [
+            r["win_rate"]
+            for r in opening
+            if not r["low_sample"] and r["games"] and r["win_rate"] is not None
+        ]
+        for row in opening:
+            row["best"] = bool(
+                rates and not row["low_sample"] and row["games"] and row["win_rate"] == max(rates)
+            )
+            row["augments"] = [c["name"] for c in advisor.top(row["id"], tier, limit=2)]
     candidate = next((r for r in bench if not r["low_sample"] and r["games"]), None)
     comparison = None
-    if candidate:
+    if candidate and opening is None:
         me = next((row for row in team if row["me"] and not row["low_sample"]), None)
         delta = candidate["win_rate"] - me["win_rate"] if me else None
         best = me if delta is not None and delta <= 0 else candidate
@@ -428,4 +531,10 @@ def rank_select(session: dict, advisor, tier: str) -> dict:
             "difference": abs(delta) if delta is not None else None,
             "cards": advisor.top(best["id"], tier, limit=3),
         }
-    return {"team": team, "bench": bench, "champion_id": champion_id, "comparison": comparison}
+    return {
+        "team": team,
+        "bench": bench,
+        "opening": opening,
+        "champion_id": champion_id,
+        "comparison": comparison,
+    }

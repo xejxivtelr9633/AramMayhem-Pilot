@@ -22,7 +22,10 @@
 
 `backend/runtime.py` 在单个事件循环中维护对局、分段、四个符文槽和递增版本号。两组采集独立运行。同步进程写入临时文件，校验通过后用原子替换发布缓存。数据变化时以小块传回主进程。WebSocket 每个订阅者只排队最新的完整状态，慢页面不会阻塞其他页面。浏览器本地检索已加载的拼音目录，只有单条搜索结果才向本机请求无副作用的出装预览。
 
+同步进程用空路径区分进度消息与数据库记录，进度通过同一管道及时刷新。清单、文件、数据库、加载、图标和索引各有进度区间，按实际完成量递增。文件池按完成顺序计数。图标处理进度按 200 毫秒间隔合并，末条必发。面板的 `state.sync` 提供 `percent`，运行时还包含 `stage`、`done`、`total`。前端仅在连续收到标记为 `progress_only` 的更新时跳过其他区域的重绘，首次连接和漏帧后仍完整渲染。
+
 - 客户端读取 `GET /lol-gameflow/v1/gameflow-phase`，在就绪时读取 `GET /lol-matchmaking/v1/ready-check`，在选人时读取 `GET /lol-champ-select/v1/session`。备选席支持 `benchChampions` 对象和 `benchChampionIds` 数字列表。令牌只用于回环连接。读取权限错误通过非阻塞横幅提示。
+- 首选卡与备选席分开处理。参考[游戏的英雄卡机制](https://support.riotgames.com/zh-cn/league-of-legends/gameplay/aram-game-mode)和[社区维护的 LCU 接口表](https://lcu.kebs.dev/)。检查本人选人动作及座位状态，个人选择期间只读 `GET /lol-lobby-team-builder/champ-select/v1/subset-champion-list`。若不可用，尝试 `GET /lol-champ-select/v1/pickable-champion-ids`，仅接受两三个互异的正整数且排除与备选席重叠的回退结果。选择期间不发放换人票据，不提交首选动作。实际返回依赖区服和客户端版本。
 - 首次安装时游戏连接只读。仅在对应功能开启后允许两种客户端写操作。通过 `GET /lol-gameflow/v1/session` 校验 [海克斯大乱斗队列 2400](https://static.developer.riotgames.com/docs/lol/queues.json)。队列尚未分配或就绪检查时会话尚未建立，可从 `GET /lol-lobby/v2/lobby` 复核队列和阶段。拒绝已知的其他队列、自定义或排位，拒绝凭据失效、重定向和未知状态。详情参见 [Riot 关于客户端接口的说明](https://developer.riotgames.com/docs/lol#league-client-api)。
 - 自动接受要求就绪状态仍为 `InProgress`，本人响应为 `None`，没有隐藏就绪弹窗的标记。二次检查后每轮最多发送一次 `POST /lol-matchmaking/v1/ready-check/accept`，即使超时也不重发。
 - 快速换人要求有效的选人会话票据和明确的面板点击。串行复核本人的座位、当前英雄、选人阶段、队列和目标仍在备选席，发送前撤销票据。仅发送 `POST /lol-champ-select/v1/session/bench/swap/{championId}`。模拟模式只对副本作交换。
@@ -79,6 +82,8 @@
 识别线程仅在对局数据有效且游戏为前台窗口时处理选定显示器。切出游戏后暂停采集并保留可点击候选，恢复时从新帧重新验证。开启自动记录后，选项消失两帧时在左半屏底部 22% 高度的区域中匹配最近候选，小图标需连续两帧位置和身份相符。搜索窗口为 24 秒。若已校准四个已选槽，则只检查这四个小框。没有近期候选时，仅允许在校准框内连续三帧、图标唯一且相关度至少为 0.88 的结果。手动补记优先，手动移除的编号本局被抑制。识别和保存失败不阻塞核心逻辑。
 
 小窗与置顶使用仅限同源的 WebView2 固定消息，互相独立。小窗位于当前屏幕右上方，按工作区、缩放和标题栏尺寸限制大小，展开时恢复原有位置和最大化状态。
+
+桌面宿主只接受当前本地面板发送的 30–100 整数百分比，使用 [Windows Forms 的 Opacity 属性](https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.form.opacity?view=netframework-4.8.1) 调整整个窗口。预览不写文件，确认后保存本机值。Windows 测试仅编译独立的偏好类，使用回调验证数值、范围和持久性，不实例化窗口。
 
 图标预处理使用透明度大于 128 的掩码，将有效区域裁至 48×48，叠加在 `#0D1520` 上后转为灰度并计算 Sobel 梯度。另保留一份含原始透明边距的模板以适配完整纹理。按同稀有度紧裁模板之间的归一化相关度生成高于 0.88 的相似对，经卡名核对仍有歧义时由玩家确认。此次快照共 246 对，94 个符文没有同稀有度碰撞。图标资源重复使用会限制仅靠图像可区分的候选数。
 

@@ -45,6 +45,7 @@ class AugmentLock(BaseModel):
 
 class MockPhase(BaseModel):
     phase: State
+    opening: StrictBool = False
 
 
 class TieBreak(BaseModel):

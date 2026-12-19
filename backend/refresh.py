@@ -15,6 +15,7 @@ from contextlib import suppress
 
 from backend.data_sync import sync, validate
 from backend.paths import DATABASE, ROOT
+from backend.progress import Progress, Reporter, silent
 
 
 def records(db: dict):
@@ -46,8 +47,15 @@ def snapshot_hash():
 
 
 def worker(seq: int):
+    def report(step: Progress):
+        # A null path distinguishes progress from normalized database records.
+        line = json.dumps([None, [step.stage, step.done, step.total]])
+        sys.stdout.buffer.write((line + "\n").encode())
+        sys.stdout.buffer.flush()
+
     before = snapshot_hash()
-    fresh = sync()
+    fresh = sync(progress=report)
+    report(Progress("load", 0, 1))
     if fresh["seq"] == seq and snapshot_hash() == before:
         return
     for record in records(fresh):
@@ -56,7 +64,7 @@ def worker(seq: int):
         )
 
 
-async def refresh(current: dict) -> dict:
+async def refresh(current: dict, progress: Reporter = silent) -> dict:
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -73,6 +81,9 @@ async def refresh(current: dict) -> dict:
         async with asyncio.timeout(480):
             async for line in proc.stdout:
                 path, value = json.loads(line)
+                if path is None:
+                    progress(Progress(*value))
+                    continue
                 insert(fresh, path, value)
             if await proc.wait() != 0:
                 raise ValueError("后台数据更新失败")

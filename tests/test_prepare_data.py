@@ -26,12 +26,12 @@ def test_reuse_cache_without_download(tmp_path, monkeypatch):
 def test_icons_may_fail_independently(tmp_path, monkeypatch):
     db = tmp_path / "cache/db.json"
 
-    def sync(file):
+    def sync(file, *, progress):
         file.parent.mkdir()
         file.write_text("{}")
         return {"patch": "demo", "seq": 1}
 
-    def icons(data, folder):
+    def icons(data, folder, *, progress):
         assert folder == tmp_path / "assets"
         return (4, 5)
 

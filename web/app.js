@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const paths = {
+  contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
   compact: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="7" width="6" height="5" rx=".5" fill="currentColor"/>',
   pin: '<path d="m15 3 6 6-2 2-1-1-5 5 1 3-1 1-8-8 1-1 3 1 5-5-1-1zM9 15l-6 6"/>',
   settings: '<circle cx="12" cy="12" r="3.25"/><path d="m10 3 4 0 .6 2.2 2.1 1.2 2.2-.6 2 3.5-1.6 1.6v2.2l1.6 1.6-2 3.5-2.2-.6-2.1 1.2L14 21h-4l-.6-2.2-2.1-1.2-2.2.6-2-3.5 1.6-1.6v-2.2L3.1 9.3l2-3.5 2.2.6 2.1-1.2z"/>',
@@ -96,9 +97,12 @@ function connect() {
 }
 function accept(packet) {
   if (!packet.state || packet.revision <= revision) return;
+  const progressOnly = packet.progress_only && state && packet.revision === revision + 1;
   revision = packet.revision;
   const past = state;
   state = packet.state;
+  // A dropped or first packet still requires the full render.
+  if (progressOnly) { paintSync(); return; }
   if (past?.phase === "IN_GAME" && state.phase === "IN_GAME") {
     const added = (state.auto_ids || []).filter(id=>!past.auto_ids?.includes(id));
     if (added.length) {
@@ -155,15 +159,23 @@ async function refreshData() {
     }
   }
 }
+function paintSync() {
+  const {running, message, percent} = state.sync;
+  const value = Math.min(100, Math.max(0, Number(percent) || 0));
+  $("sync").disabled = running;
+  $("sync-text").textContent = running ? "同步 " + value + "%" : "同步数据";
+  $("sync-note").hidden = !running;
+  $("sync-progress").value = value;
+  $("sync-percent").textContent = value + "%";
+  $("sync-stage").textContent = message;
+}
 function paintContext() {
   const hero = state.champion, me = state.player;
   $("version").textContent = "数据 " + state.patch;
   $("mock-switch").hidden = !state.mock;
-  $("phase").value = state.phase;
-  $("sync").disabled = state.sync.running;
-  $("sync-text").textContent = state.sync.running ? "同步中" : "同步数据";
+  $("phase").value = state.mock && state.draft?.opening ? "OPENING" : state.phase;
+  paintSync();
   setNotice("banner", state.banner);
-  setNotice("sync-note", state.sync.running ? state.sync.message : "");
   for (const key of ["live","lcu"]) {
     $(key).classList.toggle("online", state[key]);
     $(key).title = state[key] ? "已连接" : "等待连接";
@@ -225,9 +237,31 @@ async function previewHero(id) {
     paintDraft();
   } catch { toast("暂时无法预览，请稍后重试"); }
 }
+function paintOpening(rows) {
+  $("opening").hidden = !Array.isArray(rows);
+  if (!rows) {
+    $("opening-list").replaceChildren();
+    return;
+  }
+  $("opening-count").textContent = rows.length === 3 ? "三选一" : rows.length === 2 ? "二选一" : "";
+  $("opening-hint").textContent = rows.length ?
+    tierNames[state.tier] + " · 请在客户端选择" : "正在读取个人英雄卡，请留意客户端倒计时";
+  const tied = rows.filter(r=>r.best).length > 1;
+  $("opening-list").innerHTML = rows.map((row,i) =>
+    '<div role="listitem" class="opening-card' + (row.best ? " best" : "") + '">' +
+      '<div class="opening-order"><span>第 ' + (i+1) + ' 张</span>' +
+      (row.best ? '<b>' + (tied ? "并列推荐" : "优先推荐") + '</b>' : '') + '</div>' +
+      '<div class="opening-main">' + art("champions", row) +
+        '<div><b>' + escapeHTML(row.name) + '</b><small>' + escapeHTML(row.title) + '</small></div>' +
+        '<div class="opening-rate"><strong>' + pct(row.win_rate) + '</strong><small>' +
+        (row.games ? samples(row.games) + (row.low_sample ? " · 小样本" : "") : "暂无样本") + '</small></div></div>' +
+      (row.augments?.length ? '<p>强化参考 · ' + row.augments.map(escapeHTML).join("、") + '</p>' : '') +
+    '</div>').join("");
+}
 function paintDraft() {
   const draft = state.draft;
-  const swap = !!(state.client_options?.quick_swap && draft.ticket);
+  paintOpening(draft.opening);
+  const swap = !!(state.client_options?.quick_swap && draft.ticket && !draft.opening);
   $("bench-hint").classList.toggle("enabled",swap);
   $("bench-hint").textContent = swap ? "点击即换人 · 当前英雄会被放回" :
     draft.swap_hint || "点击预览符文和胜率差";
@@ -445,7 +479,8 @@ function paint() {
   }
   document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
 }
-$("phase").addEventListener("change", e=>action("mock/phase",{phase:e.target.value}));
+$("phase").addEventListener("change", e=>action("mock/phase",e.target.value === "OPENING" ?
+  {phase:"CHAMP_SELECT", opening:true} : {phase:e.target.value}));
 $("sync").addEventListener("click", ()=>action("sync"));
 $("search").addEventListener("input", renderResults);
 function chooseAction(b) {
@@ -477,6 +512,40 @@ if (window.chrome?.webview?.postMessage) {
   const bridge = window.chrome.webview;
   const mini = $("mini");
   let supported = false, compact = false, lastMini = "";
+  const shade = $("mini-opacity"), quickShade = $("quick-opacity");
+  let opacitySupported = false;
+  function toggleShade(open) {
+    quickShade.hidden = !open;
+    shade.setAttribute("aria-expanded",String(open));
+    if (open) $("quick-opacity-range").focus();
+  }
+  function reflectOpacity(value) {
+    for (const prefix of ["", "quick-"]) {
+      const input = $(prefix + "opacity-range");
+      input.value = String(value);
+      input.setAttribute("aria-valuetext",value + "% 不透明");
+      $(prefix + "opacity-value").value = value + "%";
+    }
+  }
+  function applyOpacity(value, save) {
+    if (!opacitySupported || !Number.isInteger(value) || value < 30 || value > 100) return;
+    reflectOpacity(value);
+    bridge.postMessage((save ? "opacity-save-" : "opacity-preview-") + value);
+  }
+  for (const prefix of ["", "quick-"]) {
+    const slider = $(prefix + "opacity-range");
+    slider.oninput = () => applyOpacity(slider.valueAsNumber, false);
+    slider.onchange = () => applyOpacity(slider.valueAsNumber, true);
+    $(prefix + "opacity-reset").onclick = () => applyOpacity(100, true);
+  }
+  shade.onclick = () => toggleShade(quickShade.hidden);
+  document.addEventListener("pointerdown", e => {
+    if (!quickShade.hidden && !quickShade.contains(e.target) && !shade.contains(e.target))
+      toggleShade(false);
+  });
+  document.addEventListener("keydown", e => {
+    if (!quickShade.hidden && e.key === "Escape") { toggleShade(false); shade.focus(); }
+  });
   const toggleMini = () => bridge.postMessage(compact ? "mini-off" : "mini-on");
   mini.onclick = toggleMini;
   $("mini-offers").onclick = e => {
@@ -549,9 +618,28 @@ if (window.chrome?.webview?.postMessage) {
   $("profile-folder").hidden = false;
   $("profile-folder").onclick = () => bridge.postMessage("open-profile");
   bridge.addEventListener("message", ({data}) => {
+    if (typeof data !== "string") return;
+    const opacity = /^opacity-(100|[3-9]\d)(-temporary)?$/.exec(data);
+    if (opacity) {
+      opacitySupported = true;
+      $("window-opacity").hidden = false;
+      shade.hidden = !compact;
+      reflectOpacity(Number(opacity[1]));
+      if (opacity[2]) toast("不透明度已调整，配置目录不可写，仅本次生效");
+      return;
+    }
+    if (data === "opacity-unavailable") {
+      opacitySupported = false;
+      toggleShade(false);
+      $("window-opacity").hidden = shade.hidden = true;
+      toast("系统暂不支持调整窗口不透明度");
+      return;
+    }
     if (data === "mini-on" || data === "mini-off") {
       supported = true;
       compact = data === "mini-on";
+      shade.hidden = !compact || !opacitySupported;
+      toggleShade(false);
       document.body.classList.toggle("compact",compact);
       mini.setAttribute("aria-pressed",String(compact));
       mini.title = compact ? "恢复完整面板" : "将推荐缩到屏幕右上角";
@@ -574,5 +662,6 @@ if (window.chrome?.webview?.postMessage) {
   );
   bridge.postMessage("pin-status");
   bridge.postMessage("mini-status");
+  bridge.postMessage("opacity-status");
 }
 connect();
