@@ -90,6 +90,9 @@ async def component():
                 windowMessages.push(data);
                 if (data.startsWith("opacity-preview-")) return;
                 if (data === "opacity-status") return this.listener({data:"opacity-100"});
+                if (data === "mini-size-status") return this.listener({data:"mini-size-100"});
+                if (data.startsWith("mini-size-save-"))
+                  return this.listener({data:data.replace("mini-size-save-", "mini-size-")});
                 this.listener({data:data.replace("-status","-off").replace("opacity-save-","opacity-")});
               }
             };
@@ -149,6 +152,50 @@ async def test_opacity_preview_save_restore_and_compact(component):
     await page.evaluate("chrome.webview.listener({data:'opacity-47-temporary'})")
     assert await page.input_value("#opacity-range") == "47"
     assert "仅本次生效" in await page.evaluate("historyLog.at(-1)")
+    assert await page.evaluate("sent.length") == 0
+
+
+async def test_compact_scale_only_commits_on_release_and_stays_separate(component):
+    page = component
+    await page.set_viewport_size({"width": 568, "height": 860})
+    await page.evaluate("$('settings').onclick()")
+    assert await page.is_visible("#window-mini-size")
+    assert await page.input_value("#mini-size-range") == "100"
+    await page.evaluate("""() => {
+        windowMessages.length = 0;
+        const slider = $('mini-size-range');
+        slider.value = 130;
+        slider.oninput();
+    }""")
+    assert await page.inner_text("#mini-size-value") == "130%"
+    assert await page.evaluate("windowMessages.length") == 0
+    await page.evaluate("$('mini-size-range').onchange()")
+    assert await page.evaluate("windowMessages") == ["mini-size-save-130"]
+    assert await page.input_value("#quick-mini-size-range") == "130"
+    assert await page.input_value("#opacity-range") == "100"
+    await page.evaluate("""() => {
+        $('coach-settings').close();
+        state.champion={name:"卢锡安",id:"236"};
+        state.phase="IN_GAME";
+        state.build={champion:state.champion,threat:{ratio_ad:0.5}};
+        state.selected=[null,null,null,null];
+        state.vision={enabled:true,auto_record:true,status:"panel"};
+        $('mini').onclick();
+        $('mini-opacity').onclick();
+    }""")
+    await page.set_viewport_size({"width": 390, "height": 166})
+    assert await page.is_visible("#quick-mini-size-range")
+    assert await page.evaluate("""$('quick-opacity').getBoundingClientRect().bottom <= innerHeight &&
+        $('quick-opacity').scrollWidth <= $('quick-opacity').clientWidth""")
+    assert "切回游戏" in await page.inner_text("#mini-offers")
+    await page.evaluate("$('quick-mini-size-reset').onclick()")
+    assert await page.evaluate("windowMessages.at(-1)") == "mini-size-save-100"
+    assert await page.input_value("#mini-size-range") == "100"
+    await page.evaluate("chrome.webview.listener({data:'mini-size-150-temporary'})")
+    assert await page.input_value("#quick-mini-size-range") == "150"
+    assert "仅本次生效" in await page.evaluate("historyLog.at(-1)")
+    await page.evaluate("chrome.webview.listener({data:'mini-size-151'})")
+    assert await page.input_value("#mini-size-range") == "150"
     assert await page.evaluate("sent.length") == 0
 
 
@@ -935,7 +982,15 @@ async def test_compact_preserves_pin_order_and_never_guesses_collision(component
     await page.wait_for_function(
         "Array.from(document.querySelectorAll('#mini-strip img')).every(i=>i.naturalWidth)"
     )
-    for w, h in [(380, 216), (379, 190), (310, 164)]:
+    for w, h in [
+        (390, 196),
+        (390, 166),
+        (380, 216),
+        (379, 190),
+        (310, 164),
+        (390, 139),
+        (390, 100),
+    ]:
         await page.set_viewport_size({"width": w, "height": h})
         if os.getenv("PILOT_COMPONENT_SHOTS"):
             await page.screenshot(path=ROOT / ".build" / f"compact-{w}.png", animations="disabled")
@@ -947,7 +1002,15 @@ async def test_compact_preserves_pin_order_and_never_guesses_collision(component
     }""")
     assert await page.locator("#mini-offers.four-offers [data-lock]").count() == 4
     assert await page.locator("#mini-offers b").last.inner_text() == cards["1071"]["name"]
-    for w, h in [(380, 216), (368, 164), (310, 164)]:
+    for w, h in [
+        (390, 196),
+        (390, 166),
+        (380, 216),
+        (368, 164),
+        (310, 164),
+        (390, 139),
+        (390, 100),
+    ]:
         await page.set_viewport_size({"width": w, "height": h})
         assert await page.evaluate("""document.documentElement.scrollWidth<=innerWidth &&
           $('mini-item').getBoundingClientRect().bottom<=innerHeight &&

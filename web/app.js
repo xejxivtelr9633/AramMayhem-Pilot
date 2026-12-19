@@ -546,30 +546,41 @@ if (window.chrome?.webview?.postMessage) {
   const mini = $("mini");
   let supported = false, compact = false, lastMini = "";
   const shade = $("mini-opacity"), quickShade = $("quick-opacity");
-  let opacitySupported = false;
+  let opacitySupported = false, sizeSupported = false;
+  function showWindowControls() {
+    shade.hidden = !compact || !(opacitySupported || sizeSupported);
+    $("window-mini-size").hidden = $("quick-mini-size").hidden = !sizeSupported;
+    $("window-opacity").hidden = $("quick-shade").hidden = !opacitySupported;
+  }
   function toggleShade(open) {
     quickShade.hidden = !open;
     shade.setAttribute("aria-expanded",String(open));
-    if (open) $("quick-opacity-range").focus();
+    if (open) $(sizeSupported ? "quick-mini-size-range" : "quick-opacity-range").focus();
   }
-  function reflectOpacity(value) {
+  function reflectSlider(key,value) {
     for (const prefix of ["", "quick-"]) {
-      const input = $(prefix + "opacity-range");
+      const input = $(prefix + key + "-range");
       input.value = String(value);
-      input.setAttribute("aria-valuetext",value + "% 不透明");
-      $(prefix + "opacity-value").value = value + "%";
+      input.setAttribute("aria-valuetext",value + (key==="opacity" ? "% 不透明" : "%"));
+      $(prefix + key + "-value").value = value + "%";
     }
   }
-  function applyOpacity(value, save) {
-    if (!opacitySupported || !Number.isInteger(value) || value < 30 || value > 100) return;
-    reflectOpacity(value);
-    bridge.postMessage((save ? "opacity-save-" : "opacity-preview-") + value);
-  }
-  for (const prefix of ["", "quick-"]) {
-    const slider = $(prefix + "opacity-range");
-    slider.oninput = () => applyOpacity(slider.valueAsNumber, false);
-    slider.onchange = () => applyOpacity(slider.valueAsNumber, true);
-    $(prefix + "opacity-reset").onclick = () => applyOpacity(100, true);
+  for (const key of ["opacity","mini-size"]) {
+    const resize = key === "mini-size";
+    const apply = (value,save) => {
+      if (!Number.isInteger(value)) return;
+      if (resize ? !sizeSupported || value < 80 || value > 150 || value % 5 :
+          !opacitySupported || value < 30 || value > 100) return;
+      reflectSlider(key,value);
+      // Do not move the slider underneath the pointer during a resize drag.
+      if (save || !resize) bridge.postMessage(key + (save ? "-save-" : "-preview-") + value);
+    };
+    for (const prefix of ["", "quick-"]) {
+      const slider = $(prefix + key + "-range");
+      slider.oninput = () => apply(slider.valueAsNumber, false);
+      slider.onchange = () => apply(slider.valueAsNumber, true);
+      $(prefix + key + "-reset").onclick = () => apply(100, true);
+    }
   }
   shade.onclick = () => toggleShade(quickShade.hidden);
   document.addEventListener("pointerdown", e => {
@@ -605,7 +616,7 @@ if (window.chrome?.webview?.postMessage) {
     $("mini-title").textContent = state.champion.name + " · " +
       (state.style?.locked ? state.style.name + " · " : "") + title;
     $("mini-title").title = $("mini-title").textContent;
-    const cache = [catalogKey,assetsKey,v.enabled,v.status,state.champion.id,next?.id,...state.selected,
+    const cache = [catalogKey,assetsKey,v.enabled,v.status,v.auto_record,state.champion.id,next?.id,...state.selected,
       ...(state.auto_ids||[]),JSON.stringify(state.offers),state.build.threat.ratio_ad].join("/");
     if (cache === lastMini) return;
     lastMini = cache;
@@ -639,7 +650,8 @@ if (window.chrome?.webview?.postMessage) {
       `<button type="button" data-check-vision>
         <b>${issue?.[0] || (!v.enabled?"开启海克斯识别":
             v.status==="loading"?"正在载入图标":"等待海克斯选项")}</b>
-        <small>${issue?.[1] || (v.enabled?"检查显示器与图标位置":"点击设置")}</small></button>`;
+        <small>${issue?.[1] || (v.status==="panel" && v.auto_record ? "切回游戏后自动核对已选图标" :
+          v.enabled?"检查显示器与图标位置":"点击设置")}</small></button>`;
     $("mini-picks").innerHTML = state.selected.map((id,i) => {
       const card = byID[id];
       return card ? `<span title="${escapeHTML(card.name)}">${art("augments",card)}
@@ -655,26 +667,33 @@ if (window.chrome?.webview?.postMessage) {
   $("profile-folder").onclick = () => bridge.postMessage("open-profile");
   bridge.addEventListener("message", ({data}) => {
     if (typeof data !== "string") return;
+    const size = /^mini-size-([89][05]|1[0-4][05]|150)(-temporary)?$/.exec(data);
+    if (size) {
+      sizeSupported = true;
+      showWindowControls();
+      reflectSlider("mini-size", Number(size[1]));
+      if (size[2]) toast("小窗大小已调整，配置目录不可写，仅本次生效");
+      return;
+    }
     const opacity = /^opacity-(100|[3-9]\d)(-temporary)?$/.exec(data);
     if (opacity) {
       opacitySupported = true;
-      $("window-opacity").hidden = false;
-      shade.hidden = !compact;
-      reflectOpacity(Number(opacity[1]));
+      showWindowControls();
+      reflectSlider("opacity", Number(opacity[1]));
       if (opacity[2]) toast("不透明度已调整，配置目录不可写，仅本次生效");
       return;
     }
     if (data === "opacity-unavailable") {
       opacitySupported = false;
       toggleShade(false);
-      $("window-opacity").hidden = shade.hidden = true;
+      showWindowControls();
       toast("系统暂不支持调整窗口不透明度");
       return;
     }
     if (data === "mini-on" || data === "mini-off") {
       supported = true;
       compact = data === "mini-on";
-      shade.hidden = !compact || !opacitySupported;
+      showWindowControls();
       toggleShade(false);
       document.body.classList.toggle("compact",compact);
       mini.setAttribute("aria-pressed",String(compact));
@@ -698,6 +717,7 @@ if (window.chrome?.webview?.postMessage) {
   );
   bridge.postMessage("pin-status");
   bridge.postMessage("mini-status");
+  bridge.postMessage("mini-size-status");
   bridge.postMessage("opacity-status");
 }
 connect();

@@ -136,7 +136,29 @@ def _panel_row(gray, scale, width, faces, cover):
                     row.append(face)
                 else:
                     break
-            if len(row) == count and 2 <= sum(not face.hidden for face in row) < count:
+            if len(row) != count:
+                continue
+            visible = sum(not face.hidden for face in row)
+            if 2 <= visible < count:
+                return row
+            # At large zoom the top-right panel can interrupt the top trim of
+            # two cards while leaving all glyphs exposed. Require two complete
+            # measured faces and independently validated rails on every gap.
+            if visible != count or count != 4 or cover.bottom > y + 0.16 * h:
+                continue
+            intact = [
+                any(
+                    abs(face.x - x) <= 0.035 * h
+                    and abs(face.height - h) <= 0.05 * h
+                    and abs(face.top - y) <= 0.035 * h
+                    for face in faces
+                )
+                for x in positions
+            ]
+            if sum(intact) == 2 and all(
+                ok or (cover.left < x + 0.32 * h and cover.right > x - 0.32 * h)
+                for ok, x in zip(intact, positions, strict=True)
+            ):
                 return row
     return []
 

@@ -7,19 +7,22 @@ import math
 import cv2
 import numpy as np
 
+from backend.vision_matcher.equipped_grid import TrayMatcher, find_tray
 from backend.vision_matcher.icon_indexer import IconIndex, gradient
 from backend.vision_matcher.template_matcher import Hit, TemplateMatcher, ncc
 
 FOLLOW_SECONDS = 24
 
 
-def lower_hud(monitor: dict) -> dict:
-    """Only used after an offer and only when automatic recording is enabled."""
+def lower_hud(monitor: dict, *, tray_only: bool = False) -> dict:
+    """Opt-in only. Limit checks without an offer to the area beside the portrait."""
     height = round(monitor["height"] * 0.22)
+    half = monitor["width"] // 2
+    width = min(half, round(2.1 * height)) if tray_only else half
     return {
-        "left": monitor["left"],
+        "left": monitor["left"] + half - width,
         "top": monitor["top"] + monitor["height"] - height,
-        "width": monitor["width"] // 2,
+        "width": width,
         "height": height,
     }
 
@@ -34,6 +37,8 @@ class EquippedReader:
     def __init__(self, index: IconIndex):
         self.matcher = TemplateMatcher(index)
         self.sources = {item.id: item.base.gray for item in index.originals or index.templates}
+        self.tray = TrayMatcher(self.sources)
+        self.complete_hud = index.complete_hud
         # The HUD has no reliable card border. Keep identical textures together
         # even when the offer templates put them in different rarity buckets.
         by_pixels = {}
@@ -52,12 +57,23 @@ class EquippedReader:
         self.emitted = set()
         self.cached = {}
         self.track = None
+        self.recheck_at = 0
 
     def pause(self):
         """Keep the last candidates, never a partial confirmation or pick."""
         self.streak.clear()
         self.track = None
         self.absent = 0
+        self.recheck_at = 0
+
+    def due(self, now: float) -> bool:
+        """Check slowly between offers, then promptly confirm a stable reading."""
+        if not self.options and not self.complete_hud:
+            return False
+        if not self.options and not self.streak and now < self.recheck_at:
+            return False
+        self.recheck_at = now + 2
+        return True
 
     def observe(self, groups, now: float):
         if groups:
@@ -69,10 +85,11 @@ class EquippedReader:
             self.pause()
             return
         self.absent += 1
-        if now > self.until:
+        if self.options and now > self.until:
             self.options = ()
             self.track = None
             self.cached.clear()
+            self.streak.clear()
 
     def _resolve(self, hit: Hit | None, taken, calibrated):
         if not hit or hit.score < 0.79 or set(hit.candidates).intersection(taken):
@@ -91,8 +108,8 @@ class EquippedReader:
             if not all(self.options) and len(hit.candidates) != 1:
                 return None
             return key
-        # With no preceding offer, require a user-calibrated slot and unique strong art.
-        if calibrated and len(possible) == 1 and hit.score >= 0.88:
+        # Require an anchored slot (verified tray or calibration) and unique art.
+        if calibrated and self.complete_hud and len(possible) == 1 and hit.score >= 0.88:
             key = next(iter(possible))
             if not self.identical.get(key):
                 return key
@@ -207,6 +224,11 @@ class EquippedReader:
                 hit = self.matcher.match_slot(gray)
                 if not hit or hit.score < 0.81:
                     hit = self._small_icon(gray, round(gray.shape[0] / 1.3)) or hit
+                if pos == 2:
+                    height, width = gray.shape
+                    clear = self.tray.read(gray, width / 2, height / 2, round(height / 1.3), pos)
+                    if clear and clear.score >= 0.94:
+                        hit = clear
                 self.cached[pos] = (gray.copy(), hit)
             hit = self._check_shared_art(gray, round(gray.shape[0] / 1.3), hit, taken)
             readings.append((pos, hit))
@@ -263,10 +285,38 @@ class EquippedReader:
                 return self._check_shared_art(crop, side, hit, taken)
         return None
 
+    def _read_tray(self, gray, tray, taken):
+        owned = set(taken)
+        if self.options:
+            readings = [
+                (("tray", pos), self.tray.read(gray, *tray.slot(pos), pos)) for pos in range(4)
+            ]
+            return self._stable(readings, owned, True)
+
+        # Without the preceding offer, never search arbitrary HUD pixels or
+        # guess a missing earlier slot. Match every recorded icon in order.
+        for pos, key in enumerate(taken):
+            previous = self.tray.read(gray, *tray.slot(pos), pos)
+            if not previous or key not in previous.candidates:
+                self.streak.clear()
+                return []
+        pos = len(taken)
+        hit = self.tray.read(gray, *tray.slot(pos), pos)
+        if not hit or hit.score < 0.94 or len(hit.candidates) != 1:
+            self.streak.clear()
+            return []
+        return self._stable([(("tray", pos), hit)], owned, True)
+
     def scan(self, image, taken):
-        if not self.options or self.absent < 2:
+        if self.absent < 2 or len(taken) >= 4:
             return []
         gray = mono(image)
+        if tray := find_tray(gray):
+            self.track = None
+            return self._read_tray(gray, tray, taken)
+        if not self.options:
+            self.streak.clear()
+            return []
         taken = set(taken)
         if self.track:
             x, y, size = self.track

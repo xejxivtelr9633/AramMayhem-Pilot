@@ -51,7 +51,7 @@ class _Frame:
         if hits is None:
             # A calibration may point outside the verified band. It is only
             # eligible while the game itself has focus and never uses OCR.
-            if boxes and self.view.status == "active":
+            if boxes and self.view.status == "active" and all(map(self.view.inside_game, boxes)):
                 hits = watcher.process([self.grab(box) for box in boxes])
             else:
                 watcher.reset()
@@ -60,21 +60,29 @@ class _Frame:
         return [list(v.candidates) if v else [] for v in hits] if any(hits) else []
 
     def picks(self, reader, groups, sockets, taken):
-        if self.view.status == "panel":
+        if self.view.status != "active":
             # Remember the visible choices for later verification, but never
             # interpret panel occlusion as a selection or scan the HUD here.
-            if groups:
+            if self.view.status == "panel" and groups:
                 reader.observe(groups, time.monotonic())
             else:
                 reader.pause()
             return []
-        reader.observe(groups, time.monotonic())
+        now = time.monotonic()
+        reader.observe(groups, now)
         if reader.absent < 2 or len(taken) >= 4:
             return []
         if sockets:
+            if not all(map(self.view.inside_game, sockets)):
+                reader.pause()
+                return []
             return reader.read_slots([self.grab(box) for box in sockets], taken)
-        if reader.options:
-            return reader.scan(self.grab(lower_hud(self.monitor)), taken)
+        if reader.due(now):
+            area = lower_hud(self.monitor, tray_only=not reader.options)
+            if not self.view.inside_game(area):
+                reader.pause()
+                return []
+            return reader.scan(self.grab(area), taken)
         return []
 
 
@@ -258,7 +266,7 @@ class ScreenWorker:
                     if current != last:
                         self.deliver(self.on_change, current, match)
                         last = current
-                    tracking = reader and reader.options and reader.absent > 0
+                    tracking = reader and (reader.streak or (reader.options and reader.absent > 0))
                     rate = 3 if tracking or last or any(watcher.matches) else fps(level)
                     self.stop.wait(1 / rate if view.active else 0.5)
         except Exception:  # noqa: BLE001 - isolate optional capture backend and driver failures

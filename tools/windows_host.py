@@ -104,6 +104,7 @@ def compile_launchers(output: Path, payload: Path | None = None) -> list[Path]:
             stamp,
             SOURCES / "Program.cs",
             SOURCES / "Panel.cs",
+            SOURCES / "WindowLayout.cs",
             SOURCES / "WindowOpacity.cs",
             SOURCES / "RuntimeFiles.cs",
             SOURCES / "DataSetup.cs",

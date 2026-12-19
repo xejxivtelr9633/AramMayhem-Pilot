@@ -110,6 +110,27 @@ def test_wrong_screen_too_much_occlusion_and_process_permissions_are_distinct(de
     assert window_guard.capture_view(DISPLAY) == View("permission")
 
 
+def test_a_window_covering_the_offer_band_does_not_authorize_an_outside_hud(desktop):
+    desktop.front = GAME
+    desktop.boxes[GAME] = Rect(-1920, -80, 0, 850)
+    view = window_guard.capture_view(DISPLAY)
+    assert view.active and view.inside_game(offer_band(DISPLAY))
+    assert not view.inside_game(card_watcher.lower_hud(DISPLAY, tray_only=True))
+    frame = card_watcher._Frame(
+        SimpleNamespace(grab=lambda box: pytest.fail(str(box))), DISPLAY, view
+    )
+    paused = []
+    reader = SimpleNamespace(
+        absent=2,
+        options=(),
+        observe=lambda *args: None,
+        due=lambda now: True,
+        pause=lambda: paused.append(True),
+    )
+    assert not frame.picks(reader, [], [], ())
+    assert paused == [True]
+
+
 def test_visible_panel_never_enters_icon_title_or_hud_regions():
     region = {"left": -1408, "top": 538, "width": 14, "height": 11}
     original = np.full((11, 14, 4), 203, np.uint8)

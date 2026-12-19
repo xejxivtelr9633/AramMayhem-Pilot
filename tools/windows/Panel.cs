@@ -19,9 +19,7 @@ namespace AramMayhem
         private sealed class CompactWindow
         {
             private bool compact;
-            private Rectangle bounds;
             private FormWindowState state;
-            private Size minimum;
             private bool maximize;
             private readonly WebView2 view;
             private double zoom;
@@ -31,60 +29,67 @@ namespace AramMayhem
                 view = control;
             }
 
-            internal void Set(Form host, CoreWebView2 browser, bool? requested)
+            private static double Dpi(Form host)
+            {
+                using (Graphics graphics = host.CreateGraphics()) return graphics.DpiX / 96.0;
+            }
+
+            private void Arrange(MainWindow host, bool entering)
+            {
+                Screen display = Screen.FromControl(host);
+                Rectangle work = display.WorkingArea;
+                Rectangle previous = host.Bounds;
+                host.MinimumSize = Size.Empty;
+                Size chrome = host.Size - host.ClientSize;
+                double dpi = Dpi(host), factor;
+                Rectangle target = host.LayoutSettings.CompactBounds(
+                    display.Bounds, work, chrome, dpi, out factor);
+                if (!entering)
+                {
+                    // Anchor to the same top-right corner even after a manual move.
+                    target.X = Math.Max(work.Left, Math.Min(previous.Right, work.Right) - target.Width);
+                    target.Y = Math.Max(work.Top, Math.Min(previous.Top, work.Bottom - target.Height));
+                }
+                view.ZoomFactor = factor;
+                host.Bounds = target;
+                host.MinimumSize = new Size(Math.Min(target.Width, (int)(300 * dpi * factor) + chrome.Width),
+                    Math.Min(target.Height, (int)(145 * dpi * factor) + chrome.Height));
+            }
+
+            internal void SetSize(MainWindow host, CoreWebView2 browser, string command)
+            {
+                int before = host.LayoutSettings.Percent;
+                string reply = host.LayoutSettings.Handle(command);
+                if (reply == null) return;
+                if (compact && host.LayoutSettings.Percent != before) Arrange(host, false);
+                browser.PostWebMessageAsString(reply);
+            }
+
+            internal void Set(MainWindow host, CoreWebView2 browser, bool? requested)
             {
                 if (requested.HasValue && requested.Value != compact)
                 {
                     if (requested.Value)
                     {
-                        var display = Screen.FromControl(host);
-                        Rectangle work = display.WorkingArea;
                         state = host.WindowState;
                         host.WindowState = FormWindowState.Normal;
-                        bounds = host.Bounds;
-                        minimum = host.MinimumSize;
+                        host.LayoutSettings.BeforeCompact = host.Bounds;
                         maximize = host.MaximizeBox;
-                        float scale;
-                        using (Graphics graphics = host.CreateGraphics()) scale = graphics.DpiX / 96f;
-                        host.MinimumSize = Size.Empty;
                         host.MaximizeBox = false;
-                        Size chrome = host.Size - host.ClientSize;
                         zoom = view.ZoomFactor;
-                        // Leave space for a fourth card. If it cannot fit beside
-                        // the row, keep the panel above the name and icon area.
-                        Rectangle screen = display.Bounds;
-                        int safeWidth = work.Right - screen.Left - screen.Width / 2
-                            - (int)Math.Ceiling(0.675 * screen.Height) - 3;
-                        int w = Math.Min(work.Width, (int)Math.Ceiling(380 * scale * zoom) + chrome.Width);
-                        if (safeWidth >= 254 + chrome.Width) w = Math.Min(w, safeWidth);
-                        double fit = Math.Max(0.45, (w - chrome.Width) / (368.0 * scale));
-                        view.ZoomFactor = Math.Min(zoom, fit);
-                        double compactScale = scale * view.ZoomFactor;
-                        int h = Math.Min(work.Height, (int)Math.Ceiling(216 * compactScale) + chrome.Height);
-                        if (safeWidth < w)
-                        {
-                            int clear = screen.Top + (int)(screen.Height * 0.175) - work.Top;
-                            if (clear >= 78 + chrome.Height)
-                            {
-                                h = Math.Min(h, clear);
-                                double fitHeight = (h - chrome.Height) / (164.0 * scale);
-                                view.ZoomFactor = Math.Min(view.ZoomFactor, Math.Max(0.38, fitHeight));
-                                compactScale = scale * view.ZoomFactor;
-                            }
-                        }
-                        host.Bounds = new Rectangle(work.Right - w, work.Top, w, h);
-                        host.MinimumSize = new Size(Math.Min(w, (int)(300 * compactScale) + chrome.Width),
-                            Math.Min(h, (int)(145 * compactScale) + chrome.Height));
+                        Arrange(host, true);
                     }
                     else
                     {
                         host.WindowState = FormWindowState.Normal;
                         view.ZoomFactor = zoom;
                         host.MaximizeBox = maximize;
-                        host.MinimumSize = minimum;
-                        Rectangle area = Screen.FromRectangle(bounds).WorkingArea;
-                        if (!area.IntersectsWith(bounds)) bounds.Location = area.Location;
-                        host.Bounds = bounds;
+                        Rectangle bounds = host.LayoutSettings.BeforeCompact;
+                        Screen display = Screen.FromRectangle(bounds);
+                        if (!display.WorkingArea.IntersectsWith(bounds)) display = Screen.PrimaryScreen;
+                        host.MinimumSize = WindowLayout.Minimum(display.WorkingArea);
+                        host.Bounds = WindowLayout.MainBounds(bounds, display.Bounds, display.WorkingArea, Dpi(host));
+                        host.LayoutSettings.BeforeCompact = Rectangle.Empty;
                         if (state == FormWindowState.Maximized) host.WindowState = state;
                     }
                     compact = requested.Value;
@@ -114,7 +119,7 @@ namespace AramMayhem
         }
 
         internal static async Task<Control> CreateAsync(
-            Form host, string address, bool demo, Action failed, CancellationToken token)
+            MainWindow host, string address, bool demo, Action failed, CancellationToken token)
         {
             CoreWebView2Environment.SetLoaderDllFolderPath(Path.Combine(RuntimeFiles.Root, "desktop"));
             string storage = Path.Combine(RuntimeFiles.UserRoot, "WebView", RuntimeFiles.Identity,
@@ -186,6 +191,7 @@ namespace AramMayhem
                             string reply = opacity.Handle(args.WebMessageAsJson,
                                 delegate(double value) { host.Opacity = value; });
                             if (reply != null) browser.PostWebMessageAsString(reply);
+                            else compact.SetSize(host, browser, args.WebMessageAsJson);
                             break;
                     }
                 };

@@ -346,13 +346,21 @@ class Runtime:
             if not self.detected:
                 self.manual_offer = False
             self.review = []
-        elif self.detected and self.settings.enable_auto_record and not self.manual_offer:
-            self.review = self.detected
+        elif self.detected and self.settings.enable_auto_record:
+            if not self.manual_offer:
+                self.review = self.detected
             self.review_until = time.monotonic() + 24
         self.detected = current
         self.recompute()
 
+    def _expire_review(self):
+        # A manual choice protects this offer, not all subsequent missed offers.
+        if not self.detected and time.monotonic() >= self.review_until:
+            self.review = []
+            self.manual_offer = False
+
     def receive_equipped(self, keys):
+        self._expire_review()
         if not (
             self.settings.enable_icon_matcher
             and self.settings.enable_auto_record
@@ -600,9 +608,7 @@ class Runtime:
         if reset or phase != State.IN_GAME or not self.live:
             self.detected = []
             self.review = []
-        if self.review and time.monotonic() >= self.review_until:
-            self.review = []
-            self.manual_offer = False
+        self._expire_review()
         if reset or (phase != before and phase != State.IN_GAME):
             if self.coach:
                 self.coach.reset()

@@ -392,11 +392,12 @@ footer .legal {flex-basis:100%;line-height:1.6}
 .opacity-card button:hover {text-decoration:underline}
 .opacity-card input[type=range] {display:block;width:100%;height:22px;margin:7px 0;accent-color:var(--mint);cursor:pointer}
 .opacity-card small {font-size:12px;line-height:1.5;color:var(--muted)}
-#window-opacity {margin-bottom:14px}
-#quick-opacity {position:fixed;z-index:45;right:6px;top:36px;width:min(356px,96vw);display:flex;
-  align-items:center;gap:10px;padding:9px 12px;white-space:nowrap;box-shadow:0 10px 30px #0008}
-#quick-opacity label {font-size:12px}
-#quick-opacity-range {flex:1;min-width:0;margin:0}
+#window-opacity,#window-mini-size {margin-bottom:14px}
+#quick-opacity {position:fixed;z-index:45;right:6px;top:36px;width:min(356px,96vw);display:grid;
+  gap:8px;padding:9px 12px;white-space:nowrap;box-shadow:0 10px 30px #0008}
+#quick-opacity>div {flex-wrap:nowrap;gap:10px}
+#quick-opacity label {font-size:12px;min-width:92px}
+#quick-opacity input {flex:1;min-width:0;margin:0}
 #mini-opacity {display:grid;place-items:center;width:28px;padding:0}
 #mini-opacity[aria-expanded=true] {color:var(--mint);background:#153937}
 .release-versions {display:grid;grid-template-columns:1fr 1fr;margin-bottom:18px}
@@ -621,9 +622,33 @@ body.compact main>:not(#connection-note),body.compact footer{display:none}
   .compact #mini-offers [data-check-vision] {min-height:49px}
 }
 @media(max-height:173px) {
-  .compact #mini-offers button>small {display:none}
+  .compact #mini-offers button:not([data-check-vision])>small {display:none}
   .compact #mini-picks span {height:21px}
   .compact #mini-offers strong {font-size:17px}
+}
+@media(max-height:159px) {
+  .compact .topbar .shell {padding-block:2px}
+  .compact #mini-strip {grid-template-columns:1fr 1.1fr;gap:5px;padding:4px 6px}
+  .compact #mini-offers {grid-column:1/-1}
+  .compact #mini-picks,.compact #mini-item {min-width:0}
+  .compact #mini-picks {gap:3px}
+  .compact #mini-picks span {padding:2px;overflow:hidden;white-space:nowrap;font-size:10px}
+  .compact #mini-picks span:not(.free) b,.compact #mini-item small {display:none}
+  .compact #mini-item {border:none;padding:0;justify-content:flex-end;white-space:nowrap}
+  .compact #mini-item span {flex:none}
+  .compact #mini-offers button {padding-block:2px}
+}
+@media(max-height:126px) {
+  .compact .topbar .shell {padding-block:1px}
+  .compact .controls .button {height:22px}
+  .compact #mini-strip {gap:3px;padding-block:2px}
+  .compact #mini-offers .mini-card b {display:block;white-space:nowrap}
+  .compact #mini-offers.four-offers .mini-card span {min-height:0}
+  .compact #mini-offers strong {font-size:16px;line-height:1.1}
+  .compact #mini-offers button {padding-block:1px}
+  .compact #mini-offers [data-check-vision] {min-height:38px;gap:0}
+  .compact #mini-offers img,.compact #mini-offers .fallback {width:16px;height:16px}
+  .compact #quick-opacity {top:25px;padding-block:6px;gap:6px}
 }
 @media(max-width:332px) {
   .compact #mini svg,.compact #pin svg,.compact #mini-picks img,.compact #mini-item small {display:none}

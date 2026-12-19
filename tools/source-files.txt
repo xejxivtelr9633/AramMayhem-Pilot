@@ -45,6 +45,7 @@ backend/vision_matcher/__init__.py
 backend/vision_matcher/card_layout.py
 backend/vision_matcher/card_watcher.py
 backend/vision_matcher/equipped.py
+backend/vision_matcher/equipped_grid.py
 backend/vision_matcher/icon_indexer.py
 backend/vision_matcher/roi_locator.py
 backend/vision_matcher/template_matcher.py
@@ -81,6 +82,7 @@ tests/test_components.py
 tests/test_data_sync.py
 tests/test_desktop.py
 tests/test_draft.py
+tests/test_equipped_grid.py
 tests/test_playstyles.py
 tests/test_preferences.py
 tests/test_prepare_data.py
@@ -90,6 +92,7 @@ tests/test_sync_progress.py
 tests/test_updates.py
 tests/test_vision_matcher.py
 tests/test_window_guard.py
+tests/test_window_layout.py
 tests/test_window_opacity.py
 tools/__init__.py
 tools/benchmark_engine.py
@@ -108,6 +111,7 @@ tools/windows/Panel.cs
 tools/windows/PilotServer.cs
 tools/windows/Program.cs
 tools/windows/RuntimeFiles.cs
+tools/windows/WindowLayout.cs
 tools/windows/WindowOpacity.cs
 tools/windows/app.manifest
 tools/windows_host.py

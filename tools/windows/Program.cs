@@ -76,6 +76,7 @@ namespace AramMayhem
 
     internal sealed class MainWindow : Form
     {
+        internal readonly WindowLayout LayoutSettings = new WindowLayout(RuntimeFiles.Profile, Program.Demo);
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private readonly System.Windows.Forms.Timer activation = new System.Windows.Forms.Timer();
         private readonly Panel cover = new Panel();
@@ -100,19 +101,26 @@ namespace AramMayhem
             BackColor = Color.FromArgb(10, 16, 25);
             ForeColor = Color.White;
             Font = new Font("Microsoft YaHei UI", 10f);
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
-            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            Rectangle saved = LayoutSettings.Saved();
+            Screen display = saved.IsEmpty ? Screen.PrimaryScreen : Screen.FromRectangle(saved);
+            if (!display.WorkingArea.IntersectsWith(saved)) display = Screen.PrimaryScreen;
+            Rectangle work = display.WorkingArea;
             float scale;
             using (Graphics g = CreateGraphics()) scale = g.DpiX / 96.0f;
-            MinimumSize = new Size(Math.Min(460, work.Width), Math.Min(450, work.Height));
-            Size = new Size(Math.Min((int)(1420 * scale), work.Width - 24),
-                            Math.Min((int)(998 * scale), work.Height - 24));
+            MinimumSize = WindowLayout.Minimum(work);
+            Bounds = WindowLayout.MainBounds(saved, display.Bounds, work, scale);
+            // Keep the startup and repair controls accessible in a narrow saved window.
+            float dpi = scale;
+            scale = Math.Min(dpi, Math.Min((ClientSize.Width - 8) / 560f, (ClientSize.Height - 8) / 272f));
+            scale = Math.Max(0.5f, scale);
             int dark = 1;
             try { DwmSetWindowAttribute(Handle, 20, ref dark, 4); }
             catch (DllNotFoundException) { }
             catch (EntryPointNotFoundException) { }
             cover.Dock = DockStyle.Fill;
+            cover.Font = new Font("Microsoft YaHei UI", Math.Max(7f, 10f * scale / dpi));
             cover.BackColor = BackColor;
             Controls.Add(cover);
             center.Size = new Size((int)(560 * scale), (int)(272 * scale));
@@ -127,7 +135,7 @@ namespace AramMayhem
             center.Controls.Add(mark);
             center.Controls.Add(new Label {
                 Text = "海克斯大乱斗", TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Microsoft YaHei UI", 18f, FontStyle.Bold),
+                Font = new Font("Microsoft YaHei UI", Math.Max(9f, 18f * scale / dpi), FontStyle.Bold),
                 Bounds = new Rectangle(0, (int)(66 * scale), center.Width, (int)(48 * scale))
             });
             status.Text = "正在启动战术助手…";
@@ -258,6 +266,8 @@ namespace AramMayhem
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            if (!Program.SelfTest)
+                LayoutSettings.SaveMain(WindowState == FormWindowState.Normal ? Bounds : RestoreBounds);
             stopping = true;
             lifetime.Cancel();
             activation.Stop();

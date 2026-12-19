@@ -268,6 +268,26 @@ def test_sliding_panel_cannot_erase_the_other_two_visible_choices(db, matcher, r
     assert reader.process_band(masked, 1080, cover=view.cover(box)) is None
 
 
+@pytest.mark.parametrize("count", [3, 4])
+@pytest.mark.parametrize("width,height", [(536, 301), (693, 316), (867, 316)])
+def test_readable_qhd_mini_panel_preserves_visible_glyphs(db, matcher, count, width, height):
+    monitor = {"width": 2560, "height": 1440, "left": 0, "top": 0}
+    box = offer_band(monitor)
+    keys = KEYS[:count]
+    frame = crop(cv2.resize(scene(db, keys), (2560, 1440), interpolation=cv2.INTER_AREA))
+    view = View("active", 42, Rect(2560 - width, 0, 2560, height))
+    masked = view.mask(frame.copy(), box)
+    reader = CardWatcher(matcher)
+    for _ in range(2):
+        hits = reader.process_band(masked, 1440, cover=view.cover(box))
+    assert hits and len(hits) == count
+    assert all(hit and k in hit.candidates for k, hit in zip(keys, hits, strict=True))
+    if count == 4 and width == 867:
+        # The panel cuts across two top borders. The anchors alone are not enough.
+        masked[:, 1720:] = 18
+        assert not locate(masked, 1440, cover=view.cover(box))
+
+
 def test_repeated_icons_with_new_titles_invalidate_only_the_rerolled_card(db, matcher):
     fake = FakeWindows(["更万用的瞄准镜", "狙神飞星"])
     ocr = WindowsTitles(db, factory=lambda: fake)

@@ -350,6 +350,21 @@ async def test_disabled_auto_and_prior_manual_choice_do_not_get_overwritten(pilo
     await pilot.close()
 
 
+async def test_manual_lock_protects_one_offer_without_disabling_future_recovery(pilot):
+    pilot.receive_cards(OPTIONS)
+    pilot.change_card(1195)
+    pilot.receive_cards([])
+    pilot.receive_equipped(["1048"])
+    assert pilot.selection.ids == ["1195"]
+    pilot.review_until = 0
+    pilot.receive_equipped(["1080"])
+    assert pilot.selection.ids == ["1195", "1080"] and pilot.auto_ids == {"1080"}
+    pilot.change_card(1080, True)
+    pilot.receive_equipped(["1080"])
+    assert pilot.selection.ids == ["1195"]
+    await pilot.close()
+
+
 async def test_wrong_or_multiple_equipped_ids_excluded_during_review(pilot):
     pilot.receive_cards(OPTIONS)
     pilot.receive_cards([])

@@ -40,10 +40,17 @@ class View:
     status: str
     game: int = 0
     panel: Rect | None = None
+    game_bounds: Rect | None = None
 
     @property
     def active(self):
         return self.status in ("active", "panel")
+
+    def inside_game(self, region):
+        if self.game_bounds is None:
+            return True
+        box = Rect.of(region)
+        return self.game_bounds.overlap(box) == box
 
     def cover(self, region):
         if self.panel:
@@ -167,6 +174,10 @@ def _inspect(desktop, monitor):
         x, y = (area.left + area.right) // 2, (area.top + area.bottom) // 2
         if desktop.at(x, y) == desktop.panel:
             view = _behind_panel(desktop, monitor, panel, game=front)
+    # The card band may be inside a window even when the bottom strip is not.
+    # Keep the restriction in the view so a resize also invalidates a capture.
+    if view.active and game.overlap(Rect.of(monitor)) != Rect.of(monitor):
+        return View(view.status, view.game, view.panel, game)
     return view
 
 

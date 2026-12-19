@@ -105,10 +105,13 @@ class IconIndex:
         templates: list[Template],
         pairs: list[dict] | None = None,
         originals: list[Template] | None = None,
+        *,
+        complete_hud: bool = False,
     ):
         if not templates:
             raise ValueError("没有可用的图标模板")
         self.templates = templates
+        self.complete_hud = complete_hud
         # Some card layouts draw the whole source texture, including transparent
         # margins. Keep that view alongside the canonical tight 48px templates.
         self.originals = originals or []
@@ -137,6 +140,7 @@ class IconIndex:
         # data_sync has already joined augment-lists.json by modeName and augmentNameId.
         allowed = mayhem_pool(lists) if lists is not None else None
         templates, originals = [], []
+        complete_hud = hud and allowed is None
         for key, row in db["augments"].items():
             if allowed is not None and row["internal"] not in allowed:
                 continue
@@ -144,7 +148,9 @@ class IconIndex:
                 continue
             source = row.get("small_icon") if hud else None
             file = folder / asset_name(source or row["icon"])
-            if source and not file.is_file():
+            if hud and (not source or not file.is_file()):
+                # A missing lookalike must not make another texture appear unique.
+                complete_hud = False
                 file = folder / asset_name(row["icon"])
             if not file.is_file():
                 continue
@@ -153,7 +159,7 @@ class IconIndex:
                 original = prepare_icon(image, tight=False)
             templates.append(make_template(key, row["rarity"], gray, mask))
             originals.append(make_template(key, row["rarity"], *original))
-        return cls(templates, originals=originals)
+        return cls(templates, originals=originals, complete_hud=complete_hud)
 
     def save(self, db: dict, index: Path = INDEX, groups: Path = GROUPS):
         index.parent.mkdir(parents=True, exist_ok=True)

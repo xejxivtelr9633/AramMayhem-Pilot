@@ -27,7 +27,8 @@
     const iconOnly = ["missing","unavailable"].includes(v.ocr_status);
     const issue = visionIssues[v.status];
     const reading = ["active","panel"].includes(v.status);
-    $("vision-status").textContent = iconOnly && reading ?
+    $("vision-status").textContent = v.status==="panel" && v.auto_record ?
+      "识别中 · 回游戏核对" : iconOnly && reading ?
       "识别中 · 仅图标" : v.status==="active" && v.auto_record ?
       "识别中 · 自动记录" : issue?.[0] || statusLabels[v.status] || "海克斯识别";
     $("vision-status").title = issue?.[1] || (v.status==="panel" ?

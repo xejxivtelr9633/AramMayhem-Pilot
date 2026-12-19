@@ -1,0 +1,113 @@
+"""Check window geometry and persistence in memory, without a Form or WebView."""
+
+import os
+import subprocess
+
+import pytest
+
+from backend.paths import ROOT
+
+
+@pytest.mark.skipif(os.name != "nt", reason="需要 Windows PowerShell 的 C# 编译器")
+def test_window_layout_in_memory(tmp_path):
+    source = ROOT / "tools/windows/WindowLayout.cs"
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$source = [System.IO.File]::ReadAllText($env:TEST_LAYOUT_SOURCE)
+$checks = @'
+public static class LayoutCheck
+{
+    private static void Expect(bool result, string label)
+    {
+        if (!result) throw new InvalidOperationException(label);
+    }
+    public static void Test(string profile)
+    {
+        var layout = new AramMayhem.WindowLayout(profile, false);
+        var screen = new Rectangle(0, 0, 2560, 1440);
+        var work = new Rectangle(0, 0, 2560, 1400);
+        Expect(layout.Saved().IsEmpty && layout.Percent == 100, "clean profile");
+        var first = AramMayhem.WindowLayout.MainBounds(layout.Saved(), screen, work, 1);
+        Expect(first == new Rectangle(12, 0, 584, 900), "top-left");
+        var side = new Rectangle(-1920, -100, 1920, 1040);
+        var moved = new Rectangle(-1600, 130, 812, 715);
+        layout.SaveMain(moved);
+        var next = new AramMayhem.WindowLayout(profile, false);
+        Expect(next.Saved() == moved, "preserve user size and negative origin");
+        Expect(AramMayhem.WindowLayout.MainBounds(next.Saved(), side, side, 1.25) == moved,
+            "restore second monitor");
+        Expect(AramMayhem.WindowLayout.MainBounds(next.Saved(), screen, work, 1) == first,
+            "unplugged display");
+        var reduced = new Rectangle(68, 39, 960, 650);
+        var clipped = AramMayhem.WindowLayout.MainBounds(
+            new Rectangle(415, 40, 1100, 982), screen, reduced, 1.5);
+        Expect(clipped == reduced, "clamp after resolution or taskbar change");
+        Expect(new AramMayhem.WindowLayout(profile, true).Saved().IsEmpty, "separate demo");
+        double zoom;
+        var mini = layout.CompactBounds(screen, work, new Size(16, 39), 1, out zoom);
+        Expect(mini.Width == 536 && mini.Right == 2560 && mini.Top == 0 && mini.Bottom < 316,
+            "QHD readable and clear of the normal icon");
+        Expect(Math.Abs(zoom - 4.0 / 3) < 0.0001, "increase text scale");
+        layout.BeforeCompact = moved;
+        layout.SaveMain(mini);
+        Expect(layout.Saved() == moved, "close from compact");
+        layout.BeforeCompact = Rectangle.Empty;
+        layout.SaveMain(Rectangle.Empty);
+        Expect(layout.Saved() == moved, "ignore invalid restore rectangle");
+        Expect(layout.Handle("\"mini-size-status\"") == "mini-size-100", "initial control status");
+        Expect(layout.Handle("\"mini-size-save-130\"") == "mini-size-130", "save size");
+        foreach (string v in new string[]{"75","151","123","-80","130.0","80/a","100\n","0100","999999999"})
+            Expect(layout.Handle("\"mini-size-save-"+v+"\"") == null && layout.Percent == 130,
+                "reject invalid percent");
+        Expect(new AramMayhem.WindowLayout(profile, false).Percent == 130, "remember scale");
+        Expect(new AramMayhem.WindowLayout(profile, true).Percent == 100, "independent demo scale");
+        foreach (Rectangle r in new Rectangle[] {
+            new Rectangle(0,0,1280,720), new Rectangle(-1920,-100,1920,1080),
+            screen, new Rectangle(0,0,3440,1440), new Rectangle(0,0,3840,2160)})
+        foreach (double dpi in new double[] {1, 1.25, 1.5, 2})
+        {
+            var chrome = new Size((int)(16*dpi), (int)(39*dpi));
+            Rectangle area = new Rectangle(r.Left, r.Top + 40, r.Width - 42, r.Height - 40);
+            int lastWidth = 0;
+            foreach (int percent in new int[] {80, 100, 115, 130, 150})
+            {
+                layout.Handle("\"mini-size-save-"+percent+"\"");
+                var box = layout.CompactBounds(r, area, chrome, dpi, out zoom);
+                Expect(area.Contains(box) && box.Right == area.Right && box.Top == area.Top,
+                    "honor work area");
+                Expect(box.Width >= lastWidth && zoom > 0, "nondecreasing size");
+                if (r.Height >= 1080) Expect(box.Width > lastWidth, "increase width and scale");
+                lastWidth = box.Width;
+                double w = (box.Width - chrome.Width)/(zoom*dpi);
+                double h = (box.Height - chrome.Height)/(zoom*dpi);
+                Expect(w >= 389.9 && w < 392 && h >= 99.9 && h < 198, "visible CSS layout");
+            }
+        }
+        string config = Path.Combine(profile, "config");
+        string boundsFile = Path.Combine(config, "window-bounds.local.txt");
+        foreach (string bad in new string[] {"-1", "9,9,0,0", "0,0,xx,x", "2147483647,0,584,900",
+            new String('7', 120)})
+        {
+            File.WriteAllText(boundsFile, bad);
+            Expect(layout.Saved().IsEmpty, "malformed or oversized profile");
+        }
+        string sizeFile = Path.Combine(config, "window-mini-size.local.txt");
+        File.WriteAllText(sizeFile, "-100");
+        Expect(new AramMayhem.WindowLayout(profile, false).Percent == 100, "malformed size");
+        File.Delete(sizeFile);
+        Directory.CreateDirectory(sizeFile);
+        Expect(layout.Handle("\"mini-size-save-105\"") == "mini-size-105-temporary",
+            "no crash with read-only profile");
+    }
+}
+'@
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition ($source + [Environment]::NewLine + $checks)
+[LayoutCheck]::Test($env:TEST_LAYOUT_HOME)
+"""
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        env={**os.environ, "TEST_LAYOUT_SOURCE": str(source), "TEST_LAYOUT_HOME": str(tmp_path)},
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        timeout=30,
+        check=True,
+    )

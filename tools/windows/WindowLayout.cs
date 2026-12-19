@@ -1,0 +1,134 @@
+using System;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Text.RegularExpressions;
+
+namespace AramMayhem
+{
+    // Coordinates are native desktop pixels. No display names or handles are persisted.
+    internal sealed class WindowLayout
+    {
+        private readonly string mainFile, sizeFile;
+        private static readonly Regex SizeCommand = new Regex(
+            @"\A""mini-size-save-([89][05]|1[0-4][05]|150)""\z", RegexOptions.CultureInvariant);
+        internal int Percent { get; private set; }
+        internal Rectangle BeforeCompact { get; set; }
+
+        internal WindowLayout(string profile, bool demo)
+        {
+            string prefix = Path.Combine(profile, "config", demo ? "demo-" : "window-");
+            mainFile = prefix + "bounds.local.txt";
+            sizeFile = prefix + "mini-size.local.txt";
+            int n;
+            Percent = Int32.TryParse(Read(sizeFile), NumberStyles.None, CultureInfo.InvariantCulture, out n)
+                && n >= 80 && n <= 150 && n % 5 == 0 ? n : 100;
+        }
+
+        private static string Read(string file)
+        {
+            try
+            {
+                if (File.Exists(file) && new FileInfo(file).Length <= 96)
+                    return File.ReadAllText(file).Trim();
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return "";
+        }
+
+        private static bool Write(string file, string text)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                File.WriteAllText(file, text);
+                return true;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        internal string Handle(string json)
+        {
+            if (String.IsNullOrEmpty(json) || json.Length > 32) return null;
+            bool save = json != "\"mini-size-status\"";
+            if (save)
+            {
+                Match m = SizeCommand.Match(json);
+                if (!m.Success) return null;
+                Percent = Int32.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            }
+            string value = Percent.ToString(CultureInfo.InvariantCulture);
+            return "mini-size-" + value + (save && !Write(sizeFile, value) ? "-temporary" : "");
+        }
+
+        internal Rectangle Saved()
+        {
+            string[] fields = Read(mainFile).Split(',');
+            if (fields.Length != 4) return Rectangle.Empty;
+            int[] values = new int[4];
+            for (int i = 0; i < 4; i++)
+                if (!Int32.TryParse(fields[i], NumberStyles.AllowLeadingSign,
+                        CultureInfo.InvariantCulture, out values[i]) ||
+                    values[i] < -262144 || values[i] > 262144) return Rectangle.Empty;
+            if (values[2] < 100 || values[3] < 100) return Rectangle.Empty;
+            return new Rectangle(values[0], values[1], values[2], values[3]);
+        }
+
+        internal void SaveMain(Rectangle normal)
+        {
+            if (!BeforeCompact.IsEmpty) normal = BeforeCompact;
+            if (normal.Width < 100 || normal.Height < 100) return;
+            Write(mainFile, String.Format(CultureInfo.InvariantCulture, "{0},{1},{2},{3}",
+                normal.Left, normal.Top, normal.Width, normal.Height));
+        }
+
+        internal static Size Minimum(Rectangle work)
+        {
+            return new Size(Math.Min(460, work.Width), Math.Min(450, work.Height));
+        }
+
+        internal static Rectangle MainBounds(Rectangle saved, Rectangle screen, Rectangle work, double dpi)
+        {
+            Size min = Minimum(work);
+            if (saved.IsEmpty || !work.IntersectsWith(saved))
+            {
+                // First launch or an unplugged monitor. Stay left of the first offer's icon.
+                int left = work.Left + (int)Math.Round(12 * dpi);
+                int limit = screen.Left + screen.Width / 2 - (int)Math.Ceiling(0.42 * screen.Height);
+                saved = new Rectangle(left, work.Top, Math.Min((int)Math.Round(584 * dpi), limit - left),
+                    (int)Math.Round(900 * dpi));
+            }
+            int width = Math.Max(min.Width, Math.Min(saved.Width, work.Width));
+            int height = Math.Max(min.Height, Math.Min(saved.Height, work.Height));
+            return new Rectangle(Math.Max(work.Left, Math.Min(saved.Left, work.Right - width)),
+                Math.Max(work.Top, Math.Min(saved.Top, work.Bottom - height)), width, height);
+        }
+
+        internal Rectangle CompactBounds(Rectangle screen, Rectangle work, Size chrome, double dpi,
+            out double zoom)
+        {
+            // Match the game HUD's physical scale, compensating once for WebView2's
+            // own display DPI. Width, text, icons and hit targets grow together.
+            double baseline = Math.Max(0.9, Math.Max(screen.Height / 1080.0,
+                Math.Min(dpi, screen.Height / 1000.0)));
+            double scale = baseline * Percent / 100.0;
+            int inset = work.Top - screen.Top + chrome.Height;
+            // On a small high-DPI panel even the title bar consumes a large
+            // fraction of the clear band. Leave room for the shortest layout.
+            scale = Math.Min(scale, Math.Max(0.85, (0.245 * screen.Height - inset) / 100.0));
+            scale = Math.Min(scale, Math.Min((work.Width - chrome.Width) / 390.0,
+                (work.Height - chrome.Height) / 196.0));
+            scale = Math.Max(0.25 * dpi, scale);
+            zoom = scale / dpi;
+            int width = Math.Min(work.Width, (int)Math.Ceiling(390 * scale) + chrome.Width);
+            // Keep the stock window above the fourth icon, using the condensed
+            // CSS layout on smaller desktops instead of shrinking the text.
+            int clear = (int)(0.22 * screen.Height) - inset;
+            int content = (int)Math.Ceiling(Math.Max(100 * scale, Math.Min(196 * scale, clear)));
+            int height = Math.Min(work.Height, content + chrome.Height);
+            return new Rectangle(work.Right - width, work.Top, width, height);
+        }
+    }
+}

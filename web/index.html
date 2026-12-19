@@ -45,9 +45,9 @@
                 aria-pressed="false" title="将推荐缩到屏幕右上角" hidden>
           <span data-icon="compact"></span><span id="mini-label">小窗</span>
         </button>
-        <button id="mini-opacity" type="button" class="button" aria-label="调整小窗不透明度"
-                aria-expanded="false" aria-controls="quick-opacity" title="窗口不透明度" hidden>
-          <span data-icon="contrast"></span>
+        <button id="mini-opacity" type="button" class="button" aria-label="调整小窗大小与不透明度"
+                aria-expanded="false" aria-controls="quick-opacity" title="小窗大小与不透明度" hidden>
+          <span data-icon="settings"></span>
         </button>
         <button id="pin" class="button flex items-center justify-center gap-2" type="button"
                 aria-label="窗口置顶" aria-pressed="false" title="让助手显示在其他普通窗口上方" hidden>
@@ -60,9 +60,16 @@
       </div>
     </div>
     <div id="quick-opacity" class="opacity-card" hidden>
-      <label for="quick-opacity-range">不透明度 <output id="quick-opacity-value">100%</output></label>
-      <input id="quick-opacity-range" type="range" min="30" max="100" value="100" step="1">
-      <button type="button" id="quick-opacity-reset">恢复</button>
+      <div id="quick-mini-size" hidden>
+        <label for="quick-mini-size-range">小窗大小 <output id="quick-mini-size-value">100%</output></label>
+        <input id="quick-mini-size-range" type="range" min="80" max="150" value="100" step="5">
+        <button type="button" id="quick-mini-size-reset" aria-label="恢复小窗大小">恢复</button>
+      </div>
+      <div id="quick-shade" hidden>
+        <label for="quick-opacity-range">不透明度 <output id="quick-opacity-value">100%</output></label>
+        <input id="quick-opacity-range" type="range" min="30" max="100" value="100" step="1">
+        <button type="button" id="quick-opacity-reset" aria-label="恢复不透明">恢复</button>
+      </div>
     </div>
   </header>
   <aside id="mini-strip" aria-label="小窗推荐">
@@ -207,6 +214,15 @@
       <button type="button" data-page="update" aria-pressed="false">程序更新</button>
     </div>
     <section id="client-section" aria-label="客户端设置">
+      <div id="window-mini-size" class="opacity-card" hidden>
+        <div>
+          <label for="mini-size-range">小窗大小 <output id="mini-size-value">100%</output></label>
+          <button id="mini-size-reset" type="button">恢复默认大小</button>
+        </div>
+        <input type="range" id="mini-size-range" min="80" max="150" value="100" step="5"
+               aria-describedby="mini-size-hint">
+        <small id="mini-size-hint">100% 随屏幕高度自动适配。松手即保存，只调整右上角小窗。主窗口会记住上次的位置和大小。</small>
+      </div>
       <div id="window-opacity" class="opacity-card" hidden>
         <div>
           <label for="opacity-range">窗口不透明度 <output id="opacity-value">100%</output></label>
@@ -240,7 +256,7 @@
           <input type="checkbox" id="ocr-on" role="switch" aria-describedby="ocr-status">
         </label>
         <label class="setting-switch">
-          <span><b>自动记录已选海克斯</b><small>选择后核对游戏左下方的已选图标，确认后填入槽位并更新出装。图标不清时请手动确认。</small></span>
+          <span><b>自动记录已选海克斯</b><small>切回游戏后核对底部已选栏。错过选卡时会定期复查，连续确认后自动补记。相似图标请手动确认。</small></span>
           <input type="checkbox" id="record-on" role="switch">
         </label>
         <label class="monitor-control">游戏显示器编号
