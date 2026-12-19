@@ -11,6 +11,7 @@
   <script defer src="/web/app.js"></script>
   <script defer src="/web/coach.js"></script>
   <script defer src="/web/settings.js"></script>
+  <script defer src="/web/playstyles.js"></script>
   <script defer src="/web/updates.js"></script>
   <script defer src="/web/vision.js"></script>
 </head>
@@ -95,6 +96,14 @@
         </div>
       </div>
     </section>
+    <section id="style-panel" aria-label="本局流派" hidden>
+      <div class="style-line">
+        <div class="style-title"><span data-icon="swap"></span>本局流派</div>
+        <div id="style-options" role="group" aria-label="点击流派即可锁定"></div>
+        <div id="style-status" role="status"></div>
+      </div>
+      <div id="style-picks" hidden></div>
+    </section>
     <section id="idle" class="panel empty flex flex-col items-center justify-center" hidden></section>
     <section id="draft" class="draft grid gap-4" hidden>
       <section id="opening" class="panel" aria-label="首选英雄" hidden>
@@ -142,8 +151,8 @@
           </div>
         </div>
         <div class="results-head flex items-center justify-between gap-2">
-          <h3 id="list-title">高胜率推荐</h3>
-          <span class="caption" id="list-caption">优先展示样本充足的符文</span>
+          <h3 id="list-title">本局推荐</h3>
+          <span class="caption" id="list-caption">悬停查看推荐依据</span>
         </div>
         <div id="results" class="cards grid grid-cols-3 gap-2.5"></div>
         <section class="preview" id="preview" aria-live="polite" hidden></section>

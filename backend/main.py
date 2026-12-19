@@ -34,6 +34,7 @@ from backend.models.schemas import (
     ClientOptions,
     CoachInput,
     MockPhase,
+    PlaystyleChoice,
     Rarity,
     Settings,
     TieBreak,
@@ -129,6 +130,7 @@ def create_app(
             "/api/update/settings",
             "/api/update/check",
             "/api/bench/swap",
+            "/api/playstyle",
             "/api/vision/settings",
             "/api/vision/history/clear",
         }
@@ -175,10 +177,7 @@ def create_app(
         limit: int = Query(12, ge=1, le=250),
     ):
         pilot = app.state.pilot
-        hero = pilot.snapshot["state"]["champion"] or {}
-        return pilot.svc.advisor.search(
-            q, hero.get("id", ""), pilot.tier, rarity, limit, pilot.selection.ids
-        )
+        return pilot.search(q, rarity, limit)
 
     @app.get("/api/catalog")
     async def catalog(champion: int, tier: Tier):
@@ -214,6 +213,14 @@ def create_app(
     @app.post("/api/tier")
     async def change_tier(body: TierChange):
         app.state.pilot.set_tier(body.tier)
+        return app.state.pilot.snapshot
+
+    @app.post("/api/playstyle")
+    async def playstyle(body: PlaystyleChoice):
+        try:
+            app.state.pilot.set_style(body)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         return app.state.pilot.snapshot
 
     def change_card(key, remove):

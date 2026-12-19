@@ -322,7 +322,9 @@ function paintThreats() {
 }
 function paintBuild() {
   const b = state.build;
-  $("synergy").textContent = b.synergies.length ? b.synergies.join(" · ") : b.role_name + "路线";
+  $("synergy").textContent = b.synergies.length ? b.synergies.slice(0,3).join(" · ") :
+    b.style?.id && b.style.id !== "auto" ? b.style.name : b.role_name + "路线";
+  $("synergy").title = b.synergies.join(" · ");
   $("build").innerHTML = b.slots.map(r=>{
     const next = r.id === b.next_item?.id;
     const label = r.owned ? "已持有" : next ? "下一件" : r.locked ? "核心" :
@@ -336,25 +338,35 @@ function paintBuild() {
   }).join("");
 }
 let previewRequest = 0;
+function scoreDetail(id) {
+  return state.offers?.flat().find(row=>row.id===id) ||
+    state.recommendations?.find(row=>row.id===id);
+}
+function factors(row) {
+  if (!row?.factors?.length) return "";
+  return '<div class="score-factors"><b>推荐值 '+row.value+' 分</b>' +
+    row.factors.map(f=>'<span>'+escapeHTML(f)+'</span>').join("")+'</div>';
+}
 async function previewCard(card, token) {
   try {
     const info = await jsonAPI("/api/preview/" + card.id);
     if (previewRequest !== token || info.id !== card.id || state.phase !== "IN_GAME" ||
         state.champion?.id !== info.champion || info.tier !== state.tier) return;
     const next = info.next_item;
-    const stats = info.hero_rate != null && card.win_rate != null ?
-      `<div class="caption">该英雄本分段胜率 ${pct(info.hero_rate)} · 符文持有胜率 ${pct(card.win_rate)}${card.low_sample?"（小样本）":""}</div>` : "";
+    const stat = info.recommendation || card;
+    const stats = info.hero_rate != null && stat.win_rate != null ?
+      `<div class="caption">该英雄本分段胜率 ${pct(info.hero_rate)} · ${stat.tier && stat.tier!==state.tier?"全体":""}符文持有胜率 ${pct(stat.win_rate)}${stat.low_sample?"（小样本）":""}</div>` : "";
     $("preview").innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2">
-        <h3>锁定后出装预览</h3><span class="caption">${escapeHTML(info.synergies.join(" · ") || "常规路线")}</span></div>
+        <h3>锁定后出装预览</h3><span class="caption">${escapeHTML([info.style?.name,...info.synergies.slice(0,3)].filter(Boolean).join(" · "))}</span></div>
       <div class="preview-items grid grid-cols-6 gap-2">${info.slots.map(r=>
         `<div class="${r.owned?"already":r.id===next?.id?"proposed":""}" title="${escapeHTML(r.name)}">
           ${art("items",r)}<span>${escapeHTML(r.name)}</span></div>`).join("")}</div>
       <div class="preview-next">${next ? `<b>下一件 · ${escapeHTML(next.name)}</b>${escapeHTML(info.changed?next.reason:"当前出装顺序不变")}` : "六个装备栏已满"}</div>
-      ${stats}`;
+      ${stats}${factors(info.recommendation)}`;
     $("preview").hidden = false;
   } catch { /* Preview is optional. Local search stays usable. */ }
 }
-function renderResults() {
+function renderResults(keepScroll = false) {
   const token = ++previewRequest;
   $("preview").hidden = true;
   if (!state?.champion) return;
@@ -365,29 +377,39 @@ function renderResults() {
     const keys = [c.name.toLowerCase().replace(/[\s·_\-！!]/gu,""), c.initials, c.pinyin, c.id];
     return keys.includes(q) ? 3 : keys.some(v=>v.startsWith(q)) ? 2 : keys.some(v=>v.includes(q)) ? 1 : 0;
   }
-  const matches = q ? filtered.filter(c=>score(c)).sort((a,b)=>score(b)-score(a)) :
-      filtered.filter(c=>c.games).slice(0,12);
+  const matches = q ? filtered.filter(c=>score(c)).sort((a,b)=>score(b)-score(a) ||
+      (state.values?.[b.id]||0) - (state.values?.[a.id]||0)) :
+    (state.recommendations || []).map(row => byID[row.id] && {...byID[row.id], ...row})
+      .filter(c => c && !state.selected.includes(c.id) && (!rarity || c.rarity===rarity)).slice(0,12);
   $("rarities").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.rarity===rarity));
-  $("list-title").textContent = q ? "搜索结果 · "+matches.length : "高胜率推荐";
-  $("list-caption").textContent = q ? "点击结果锁定符文" : tierNames[state.tier]+" · 按样本量平滑排序";
+  $("list-title").textContent = q ? "搜索结果 · "+matches.length : "本局推荐";
+  $("list-caption").textContent = tierNames[state.tier]+(q ? " · 点击锁定符文" : " · 推荐分与持有胜率 · 悬停看依据");
   $("no-results").hidden = matches.length !== 0;
   $("results").classList.toggle("searching", Boolean(q));
   $("results").hidden = matches.length === 0;
-  $("results").innerHTML = matches.map(c=>`<button class="card ${c.rarity}" data-lock="${c.id}"
-      aria-label="锁定${escapeHTML(c.name)}，${rarityNames[c.rarity]}，胜率${pct(c.win_rate)}">
+  const scroll = keepScroll===true ? $("results").scrollTop : 0;
+  $("results").innerHTML = matches.map(c=>{
+    const grade = c.value ?? state.values?.[c.id];
+    const stat = q ? (scoreDetail(c.id) || c) : c;
+    const rate = (stat.tier && stat.tier !== state.tier ? "全体 " : "") + pct(stat.win_rate);
+    return `<button class="card ${c.rarity}" data-lock="${c.id}"
+      aria-label="锁定${escapeHTML(c.name)}，${rarityNames[c.rarity]}，推荐值 ${grade??"—"} 分，持有胜率${rate}">
       <span class="card-art">${art("augments",c)}</span>
       <span class="card-meta"><b>${escapeHTML(c.name)}</b>
-      <span class="rate">${pct(c.win_rate)} ${c.low_sample && c.games ? '<small>小样本</small>' : ""}</span></span>
-      ${q ? `<span class="search-copy"><span>${rarityNames[c.rarity]} · ${c.games ? samples(c.games) : "暂无统计"}</span>
+      <span class="rate"><strong>${grade??"—"}<small> 分</small></strong><span>${rate}</span>
+        ${stat.low_sample && stat.games ? '<small>小样本</small>' : ""}</span></span>
+      ${q ? `<span class="search-copy"><span>${rarityNames[c.rarity]} · ${stat.games ? samples(stat.games) : "暂无统计"}</span>
         ${escapeHTML(c.description)}</span><span class="lock-label">锁定</span>` :
-        `<span class="pick-plus">${icon("add",16)}</span>`}</button>`).join("");
-  $("results").scrollTop = 0;
+        ""}</button>`;
+  }).join("");
+  $("results").scrollTop = scroll;
   if (q && matches.length === 1 && state.selected.includes(null)) previewCard(matches[0], token);
 }
 function paintAugments() {
   const route = state.build.slots.map(r=>r.id+Number(r.owned)).join("-");
   const key = [catalogKey,...state.selected,...(state.auto_ids||[]),state.reviewing,
-    JSON.stringify(state.offers),route].join("/");
+    state.tier,state.style?.id,state.style?.locked,JSON.stringify(state.recommendations),
+    JSON.stringify(state.values),JSON.stringify(state.offers),route].join("/");
   if (renderedKey === key) return;
   renderedKey = key;
   const count = state.selected.filter(Boolean).length;
@@ -401,7 +423,7 @@ function paintAugments() {
       `<div class="slot blank" aria-label="空槽位 ${index+1}">${icon("add",22)}</div>`;
   }).join("");
   paintOffers(state.offers || [], state.reviewing);
-  renderResults();
+  renderResults(true);
 }
 function paintOffers(offers, reviewing) {
   const recognized = offers.some(group=>group.length);
@@ -433,7 +455,7 @@ function paintOffers(offers, reviewing) {
         <div class="quick-order"><small>第 ${i+1} 张</small><b>${label}</b></div>
         <div class="offer-rows">${rows||'<span class="waiting">等待图标稳定</span>'}</div></div>`;
     }).join("")}</div>
-    <p class="score-note">推荐值满分 100，综合样本、英雄定位与已选联动。相似图标需手动确认。</p>
+    <p class="score-note">推荐值满分 100，综合英雄样本、流派、已购装备、已选强化和敌方威胁。相似图标需手动确认。</p>
   </section>`;
 }
 function showTip(button) {
@@ -442,13 +464,16 @@ function showTip(button) {
     byID[button.dataset.lock || button.dataset.remove];
   if (!card) return;
   const tip = $("card-info");
+  const row = button.dataset.lock ? scoreDetail(card.id) : null;
+  const stat = row || card;
   tip.innerHTML = `<b class="${card.rarity}">${rarityNames[card.rarity]} · ${escapeHTML(card.name)}</b>
-    <p>${escapeHTML(card.description)}</p><small>${card.games ? samples(card.games) +
-    " · 胜率 " + pct(card.win_rate) + (card.low_sample ? " · 样本较少" : "") : "暂无统计"}</small>`;
+    <p>${escapeHTML(card.description)}</p><small>${stat.games ? (stat.tier && stat.tier!==state.tier?"全体 · ":"")+samples(stat.games) +
+    " · 持有胜率 " + pct(stat.win_rate) + (stat.low_sample ? " · 样本较少" : "") : "暂无统计"}</small>${factors(row)}`;
   tip.hidden = false;
   const rect = button.getBoundingClientRect();
   tip.style.left = Math.max(8,Math.min(rect.left,innerWidth-tip.offsetWidth-8))+"px";
-  tip.style.top = (rect.top > tip.offsetHeight + 15 ? rect.top - tip.offsetHeight - 8 : rect.bottom + 8) + "px";
+  tip.style.top = Math.max(8,Math.min(innerHeight-tip.offsetHeight-8,
+    rect.top > tip.offsetHeight + 15 ? rect.top - tip.offsetHeight - 8 : rect.bottom + 8)) + "px";
 }
 function hideTip(){ $("card-info").hidden = true; }
 function paint() {
@@ -568,7 +593,9 @@ if (window.chrome?.webview?.postMessage) {
     const v = state.vision || {};
     const title = state.reviewing ? "核对已选" : v.status==="paused" ? "识别暂停" :
       v.status==="unavailable" ? "识别不可用" : v.auto_record ? "自动记录" : v.enabled ? "识别中" : "手动记录";
-    $("mini-title").textContent = state.champion.name + " · " + title;
+    $("mini-title").textContent = state.champion.name + " · " +
+      (state.style?.locked ? state.style.name + " · " : "") + title;
+    $("mini-title").title = $("mini-title").textContent;
     const cache = [catalogKey,assetsKey,v.enabled,v.status,state.champion.id,next?.id,...state.selected,
       ...(state.auto_ids||[]),JSON.stringify(state.offers),state.build.threat.ratio_ad].join("/");
     if (cache === lastMini) return;

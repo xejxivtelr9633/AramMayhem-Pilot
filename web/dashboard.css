@@ -58,6 +58,30 @@ h2 svg {width:21px;height:21px}
 #dismiss-update {color:#acc9c2}
 #update-note button:hover {text-decoration:underline}
 .context {padding:22px 2px}
+#style-panel {margin:-4px 0 16px;border:1px solid var(--line);border-radius:12px;
+  background:linear-gradient(100deg,#11222e,#111a27 43%);padding:9px 14px}
+.style-line,#style-options,.style-title,#style-options button,#style-picks {
+  display:flex;align-items:center;flex-wrap:wrap}
+.style-line {gap:8px 16px}
+.style-title {gap:7px;font-size:13px;font-weight:600}
+.style-title svg {color:var(--mint)}
+#style-options {gap:5px}
+#style-options button {gap:4px;padding:6px 11px;font-size:12px;color:#b4c6d9;
+  border-radius:7px;border:1px solid transparent;background:#19283a;font-weight:500}
+#style-options button:hover {color:#ecf8ff;border-color:#3b5770}
+#style-options button[aria-pressed=true] {color:#8cf1d9;background:#183d3d;border-color:#2c655e}
+#style-status {font-size:12px;color:#9fb4cb;margin-left:auto;overflow-wrap:anywhere}
+#style-status b {color:var(--mint)}
+#style-picks {border-top:1px solid var(--line);margin-top:9px;padding-top:9px;gap:6px 18px;
+  color:var(--muted);font-size:12px}
+#style-picks span {color:#e2eaf5}
+#style-picks b {color:var(--mint);margin-left:3px}
+@media(max-width:980px){
+  #style-panel{padding:9px 11px;margin:0 0 12px}
+  #style-options{order:3;width:100%}
+  #style-options button{padding:5px 8px}
+  #style-status{margin-left:0;font-size:11px}
+}
 .portrait {height:56px;width:56px;position:relative;padding:2px;border:1px solid #65d3bf9c;
   border-radius:14px;background:#0e1b25;flex-shrink:0}
 .portrait img,.portrait .fallback {height:100%;width:100%;border-radius:11px;object-fit:cover}
@@ -130,15 +154,22 @@ h2 svg {width:21px;height:21px}
 .card:hover .card-art img {transform:scale(1.07)}
 .card-meta {display:flex;flex-direction:column;min-width:0;gap:5px;line-height:1.3}
 .card-meta b {color:var(--tone);font-size:14px;overflow-wrap:anywhere}
-.rate {color:#ebf2fa;font-weight:600;display:flex;align-items:center;gap:6px;font-size:14px}
+.rate {color:#ebf2fa;font-weight:600;display:flex;align-items:baseline;gap:1px 7px;flex-wrap:wrap;font-size:14px}
+.rate strong {color:var(--mint);font-size:16px;white-space:nowrap}
+.rate strong small {color:inherit}
+.rate>span {font-size:12px;font-weight:500;color:#bccee3}
 .rate small {color:#a6b6c8;font-size:10px;font-weight:400}
-.pick-plus {position:absolute;right:7px;bottom:6px;opacity:0;color:var(--tone)}
-.card:hover .pick-plus {opacity:1}
 #card-info {z-index:9;position:fixed;max-width:min(300px,95vw);border:1px solid #455775;background:#19273a;
-  border-radius:12px;box-shadow:0 12px 32px #03081580;padding:14px 16px;pointer-events:none}
+  border-radius:12px;box-shadow:0 12px 32px #03081580;padding:14px 16px;pointer-events:none;
+  max-height:calc(100vh - 16px);overflow:hidden;overflow-wrap:anywhere}
 #card-info b {color:var(--tone)}
 #card-info p {font-size:13px;color:#d9e5ee;margin:6px 0;line-height:1.65}
 #card-info small {color:#9daec2;font-size:12px}
+.score-factors {display:flex;flex-wrap:wrap;gap:5px 8px;border-top:1px solid #334660;
+  margin-top:10px;padding-top:9px;color:#c2d5ed;font-size:12px}
+.score-factors span {background:#24364d;border-radius:5px;padding:2px 6px}
+.score-factors>b,#card-info .score-factors>b {color:var(--mint);width:100%}
+#synergy {text-align:right;max-width:64%}
 #no-results {margin:auto;padding:50px 0}
 .cards.searching {grid-template-columns:1fr;grid-auto-rows:max-content;align-content:start;max-height:405px}
 .searching .card {min-height:77px;padding:12px 14px;gap:14px}
@@ -517,7 +548,8 @@ footer .legal {flex-basis:100%;line-height:1.6}
   .results-head{margin:14px 0 10px}.caption{font-size:11px}
   .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:460px}
   .card{padding:8px;gap:7px}.card-meta b{font-size:12px}.card-meta .rate{font-size:13px}
-  .card-art{width:31px;height:31px}.pick-plus{display:none}.price{display:none}
+  .card-art{width:31px;height:31px}.price{display:none}
+  .rate {column-gap:4px}.rate strong{font-size:14px}.rate>span{font-size:11px}
   .signal{gap:3px;font-size:11px}.signal svg{width:13px}.signal b{font-size:13px}
   .build-row{gap:7px;padding-inline:2px}.status{padding-inline:5px}
   .item-info p{font-size:11px}.item-info h3{font-size:13px}.item-art img{height:34px;width:34px}

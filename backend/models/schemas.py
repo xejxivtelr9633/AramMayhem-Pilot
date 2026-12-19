@@ -39,6 +39,13 @@ class TierChange(BaseModel):
     tier: Tier
 
 
+class PlaystyleChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    champion_id: int = Field(gt=0, le=99999, strict=True)
+    style: str = Field(min_length=1, max_length=32, pattern=r"^[a-z_]+$")
+    ticket: str = Field(min_length=12, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class AugmentLock(BaseModel):
     id: int = Field(gt=0, le=1000000)
 

@@ -33,7 +33,9 @@ def valid_items(engine, plan: dict, me: dict, tier: str) -> tuple[str, ...]:
     if not plan["next_item"]:
         return ()
     owned = set(engine.completed(me))
-    allowed = engine.compatible(plan["champion"]["id"], tier)
+    allowed = engine.compatible(
+        plan["champion"]["id"], tier, plan.get("style", {}).get("id", "auto")
+    )
     choices = [row["id"] for row in plan["slots"]]
     for pool in engine.rules["counter_pools"].values():
         choices.extend(pool.get(plan["role"], ()))
@@ -80,7 +82,7 @@ def build_prompt(
     scores = threat["scores"]
     summary = (
         f"物理{ratio}%魔法{100 - ratio}%，暴击{scores['crit']}回复{scores['heal']}"
-        f"护盾{scores['shield']}坦度{scores['tank']}。本地顺序："
+        f"护盾{scores['shield']}坦度{scores['tank']}。{plan['style']['name']}本地顺序："
         + "、".join(s["name"] for s in plan["slots"] if not s["owned"])
     )
     header = [

@@ -676,6 +676,148 @@ async def test_isolated_vision_form_and_coordinates_never_send_pixels(component)
     ]
 
 
+async def test_playstyle_controls_live_results_and_score_tooltip(component, db, fixture_json):
+    from backend.collectors.lcu_client import LCUSample
+    from backend.main import load_settings
+    from backend.paths import DATA
+    from backend.runtime import Runtime, Services
+    from tests.test_playstyles import lock, state
+
+    page = component
+    settings = load_settings()
+    pilot = Runtime(settings, True, Services(db, settings))
+    pilot.receive_lcu(LCUSample("ChampSelect", fixture_json("mock_champ_select.json")))
+    draft = state(pilot)
+    live = fixture_json("mock_live_allgamedata.json")
+    pilot.receive_live(live)
+    pilot.receive_cards([["1077"], ["1225"], ["1195"]])
+    auto = state(pilot)
+    lock(pilot, "on_hit")
+    locked = state(pilot)
+    preview = pilot.preview(1048)
+    lock(pilot, "crit")
+    crit = state(pilot)
+    cards = list(pilot.svc.advisor.catalog("Jinx"))
+    index = (WEB / "index.html").read_text("utf-8")
+    script = (WEB / "app.js").read_text("utf-8")
+    blocks = part(index, '<section id="style-panel"', '<section id="idle"') + part(
+        index, '<div id="ingame"', '<div id="coach-mount"'
+    )
+    await page.evaluate(
+        """markup=>{
+      $('sample-cards').innerHTML=markup;
+      $('sample-cards').hidden=false;
+      $('sample-cards').style.marginTop="18px";
+    }""",
+        blocks,
+    )
+    await page.add_script_tag(
+        content=part(script, "function paintThreats()", "function paintAugments()")
+    )
+    await page.add_script_tag(content=part(script, "function showTip(", "function paint()"))
+    await page.add_script_tag(content=(WEB / "playstyles.js").read_text("utf-8"))
+
+    def icons(table, keys):
+        return {
+            key: "data:image/png;base64,"
+            + base64.b64encode(
+                (DATA / pilot.svc.assets[table][key].lstrip("/")).read_bytes()
+            ).decode("ascii")
+            for key in keys
+            if key in pilot.svc.assets[table]
+        }
+
+    images = {
+        "items": icons(
+            "items", {r["id"] for snap in (auto, locked, crit) for r in snap["build"]["slots"]}
+        ),
+        "augments": icons(
+            "augments",
+            {"1077", "1225", "1195", "1048"}
+            | {r["id"] for snap in (auto, locked, crit) for r in snap["recommendations"]},
+        ),
+    }
+    await page.evaluate(
+        """([draft, snapshots, cards, images, preview])=>{
+      assets=images; catalog=cards; byID=Object.fromEntries(cards.map(c=>[c.id,c]));
+      document.querySelectorAll('#sample-cards [data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
+      window.display=next=>{
+        state=next; $('ingame').hidden=!state.build;
+        if (state.build) {paintThreats();paintBuild();paintAugments();}
+        document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+      };
+      accept=packet=>display(packet.state);
+      const fake=jsonAPI;
+      jsonAPI=async(url, options)=>{
+        if(url.startsWith('/api/preview/'))return preview;
+        const result=await fake(url, options);
+        if(url==='/api/playstyle')return {state:snapshots[JSON.parse(options.body).style]};
+        return result;
+      };
+      window.snapshots=snapshots;
+      display(draft);
+    }""",
+        [draft, {"auto": auto, "on_hit": locked, "crit": crit}, cards, images, preview],
+    )
+    assert (
+        await page.is_visible("#style-panel") and await page.locator("#style-picks b").count() == 3
+    )
+    assert "金克丝" in await page.inner_text("#style-picks")
+    await page.evaluate("display(snapshots.auto)")
+    assert await page.is_hidden("#style-picks")
+    assert await page.locator("#results .card").count() == 12
+    await page.locator('button[data-style="on_hit"]').click()
+    assert await page.get_attribute('[data-style="on_hit"]', "aria-pressed") == "true"
+    assert "破败王者之刃" in await page.inner_text("#style-status")
+    assert "破败王者之刃" in await page.inner_text("#build .next")
+    assert "解除锁定" in await page.inner_text("#style-options")
+    assert await page.evaluate("sent[0]") == [
+        "/api/playstyle",
+        {"champion_id": 222, "style": "on_hit", "ticket": locked["style"]["ticket"]},
+    ]
+    assert (
+        await page.locator("#results button").evaluate_all("rows=>rows.map(b=>b.dataset.lock)")
+        == locked["top"]
+    )
+    for w in (1366, 1024, 850, 480, 340):
+        await page.set_viewport_size({"width": w, "height": 940})
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.screenshot(path=ROOT / ".build" / f"playstyles-{w}.png", full_page=True)
+        assert await page.evaluate("""document.documentElement.scrollWidth<=innerWidth &&
+          Array.from(document.querySelectorAll('#style-panel, .card, .quick-list, .build-row')).every(
+            x=>x.scrollWidth<=x.clientWidth+1 && x.scrollHeight<=x.clientHeight+1)"""), w
+    await page.set_viewport_size({"width": 1366, "height": 768})
+    card = page.locator('#results [data-lock="1225"]')
+    assert str(locked["values"]["1225"]) in await card.locator(".rate strong").inner_text()
+    assert (
+        int(await page.locator('#quick-mount [data-lock="1225"] strong').inner_text())
+        == locked["values"]["1225"]
+    )
+    await page.evaluate("""showTip(document.querySelector('#results [data-lock="1225"]'))""")
+    assert "特效流" in await page.inner_text("#card-info")
+    assert await page.evaluate("$('card-info').getBoundingClientRect().bottom <= innerHeight")
+    await page.evaluate("rarity='Gold';renderResults()")
+    assert await page.locator("#results .card.Gold").count() == 12
+    await page.evaluate("rarity='';$('search').value='zghs';renderResults()")
+    assert await page.locator("#results .card").count() == 1
+    assert "珠光护手" in await page.inner_text("#results")
+    assert "特效流" in await page.inner_text("#preview")
+    await page.locator('[data-style="auto"]').click()
+    assert await page.input_value("#search") == "zghs" and await page.evaluate(
+        "!state.style.locked"
+    )
+    await page.evaluate("""() => {
+      $('search').value="";renderResults();display({...snapshots.crit,offers:[]});
+      window.beforeList=$('results').innerText;
+      const rows=snapshots.crit.recommendations.map(r=>({...r,value:r.value-1}));
+      display({...snapshots.crit,recommendations:rows,offers:[]});
+    }""")
+    assert await page.evaluate("beforeList!==$('results').innerText")
+    await page.evaluate("display({...state,phase:'POST_GAME',style:null,build:null})")
+    assert await page.is_hidden("#style-panel")
+    await pilot.close()
+
+
 async def test_offer_cards_show_scores_and_preserve_left_to_right(component):
     page = component
     await page.evaluate("""() => {

@@ -23,6 +23,8 @@ backend/engine/__init__.py
 backend/engine/augment_advisor.py
 backend/engine/build_engine.py
 backend/engine/offer_advisor.py
+backend/engine/playstyles.py
+backend/engine/synergies.py
 backend/engine/threats.py
 backend/main.py
 backend/models/__init__.py
@@ -71,6 +73,7 @@ tests/test_components.py
 tests/test_data_sync.py
 tests/test_desktop.py
 tests/test_draft.py
+tests/test_playstyles.py
 tests/test_preferences.py
 tests/test_prepare_data.py
 tests/test_release.py
@@ -100,6 +103,7 @@ web/coach.js
 web/dashboard.css
 web/index.html
 web/mark.svg
+web/playstyles.js
 web/settings.js
 web/tailwind.css
 web/tailwind.input.css

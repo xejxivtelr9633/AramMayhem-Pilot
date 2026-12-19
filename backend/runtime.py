@@ -26,12 +26,13 @@ from backend.collectors.lcu_client import (
 from backend.collectors.live_client import LiveClient
 from backend.engine.augment_advisor import AugmentAdvisor, Selection, tier_key
 from backend.engine.build_engine import BuildEngine
-from backend.engine.offer_advisor import assess_offers
+from backend.engine.offer_advisor import OfferAdvisor
 from backend.engine.threats import player_and_teams
 from backend.models.schemas import (
     BenchSwap,
     ClientOptions,
     CoachInput,
+    PlaystyleChoice,
     Settings,
     UpdateOptions,
     VisionOptions,
@@ -54,6 +55,7 @@ class Services:
         self.db = db
         self.advisor = AugmentAdvisor(db)
         self.engine = BuildEngine(db, thresholds=settings.thresholds.model_dump())
+        self.offers = OfferAdvisor(self.engine)
         self.assets = manifest(db)
 
 
@@ -63,6 +65,9 @@ class Runtime:
         self.svc = services or Services(data_sync.load_db(), settings)
         self.tier = tier_key(settings.default_tier)
         self.selection = Selection(self.svc.advisor.cards)
+        self.style_id = "auto"
+        self.style_hero = self.style_ticket = ""
+        self.board = None
         self.flow = GameFlow()
         self.lcu = LCUSample()
         self.client: LCUClient | None = None
@@ -527,6 +532,10 @@ class Runtime:
             old_time = previous.get("gameData", {}).get("gameTime", 0)
             new_time = (payload or {}).get("gameData", {}).get("gameTime", 0)
             reset = payload is not None and new_time + 30 < old_time
+            if payload and self.flow.state == State.IN_GAME and self.style_hero:
+                me, _, _ = player_and_teams(payload)
+                cid = self.svc.engine.champions.resolve(me)
+                reset = reset or bool(cid and cid != self.style_hero)
             self.live = payload
             self.recompute(reset)
 
@@ -570,6 +579,14 @@ class Runtime:
     def recompute(self, reset: bool = False):
         before = self.flow.state
         phase = self.flow.update(self.lcu.phase, bool(self.live))
+        if (
+            reset
+            or phase in (State.IDLE, State.POST_GAME)
+            or (phase == State.CHAMP_SELECT and before != phase)
+        ):
+            self.style_hero = self.style_ticket = ""
+            self.style_id = "auto"
+        self.board = None
         if reset or (phase != before and phase != State.POST_GAME):
             self.selection = Selection(self.svc.advisor.cards)
             self.auto_ids.clear()
@@ -618,6 +635,9 @@ class Runtime:
             "player": None,
             "selected": list(self.selection.slots),
             "top": [],
+            "style": None,
+            "recommendations": [],
+            "values": {},
             "detected": self.detected,
             "offers": [],
             "reviewing": bool(self.review and not self.detected),
@@ -642,10 +662,25 @@ class Runtime:
             )
             draft["swap_hint"] = self.lcu.swap_hint if self.settings.enable_quick_swap else ""
             snap.update(draft=draft, champion=db["champions"].get(draft["champion_id"]))
+            if snap["champion"]:
+                cid = snap["champion"]["id"]
+                self._track_style(cid)
+                current = self.svc.engine.styles.resolve(cid, locked=self.style_id)
+                self.board = self.svc.offers.rank(snap["champion"], self.tier, current)
+                snap["style"] = self._style_panel(cid, current)
+                snap["style"]["suggestions"] = [
+                    {"name": self.svc.advisor.cards[row["id"]]["name"], "value": row["value"]}
+                    for row in self.board.ranked[:3]
+                ]
+            elif self.lcu.first_picks is not None:
+                self.style_hero = self.style_ticket = ""
+                self.style_id = "auto"
         elif phase == State.IN_GAME and self.live:
             live = self.live
-            plan = self.svc.engine.evaluate(live, self.selection.ids, self.tier)
             player, _, _ = player_and_teams(live)
+            if cid := self.svc.engine.champions.resolve(player):
+                self._track_style(cid)
+            plan = self.svc.engine.evaluate(live, self.selection.ids, self.tier, self.style_id)
             champion = plan["champion"]
             snap.update(
                 champion=champion,
@@ -661,19 +696,19 @@ class Runtime:
                 },
             )
             if champion:
-                snap["offers"] = assess_offers(
-                    self.svc.engine,
-                    self.detected or self.review,
-                    self.selection.ids,
-                    plan,
+                snap["style"] = self._style_panel(champion["id"], plan["style"])
+                self.board = self.svc.offers.rank(
+                    champion,
                     self.tier,
+                    plan["style"],
+                    self.selection.ids,
+                    plan["purchases"],
+                    plan["threat"],
                 )
-                snap["top"] = [
-                    row["id"]
-                    for row in self.svc.advisor.top(
-                        champion["id"], self.tier, selected=self.selection.ids
-                    )
-                ]
+                snap["offers"] = self.board.offers(self.detected or self.review)
+                snap["top"] = self.board.top
+                snap["recommendations"] = self.board.home
+                snap["values"] = self.board.values
         if self.screen:
             self.screen.match = self.match_number
             self.screen.taken = tuple(self.selection.ids)
@@ -703,6 +738,46 @@ class Runtime:
     def set_tier(self, tier: str):
         self.tier = tier_key(tier)
         self.recompute()
+
+    def _track_style(self, cid: str):
+        # Keep the same hero through LCU -> loading -> Live. An old window
+        # must not be able to lock the previous hero (or the previous match).
+        if cid != self.style_hero or (
+            self.style_id != "auto" and self.style_id not in self.svc.engine.styles.choices[cid]
+        ):
+            self.style_hero = cid
+            self.style_id = "auto"
+            self.style_ticket = secrets.token_urlsafe(12)
+
+    def _style_panel(self, cid: str, current: dict):
+        return {
+            **self.svc.engine.styles.panel(cid, self.tier, current),
+            "ticket": self.style_ticket,
+        }
+
+    def set_style(self, choice: PlaystyleChoice):
+        panel = self.snapshot["state"]["style"]
+        cid = str(choice.champion_id)
+        if not panel or cid != self.style_hero or choice.ticket != self.style_ticket:
+            raise ValueError("本局英雄已变化，请重新选择流派")
+        if choice.style != "auto" and choice.style not in self.svc.engine.styles.choices[cid]:
+            raise ValueError("该英雄暂不支持此流派")
+        self.style_id = choice.style
+        self.recompute()
+
+    def search(self, query, rarity, limit):
+        hero = self.snapshot["state"]["champion"] or {}
+        advisor = self.svc.advisor
+        if self.board and not query.strip():
+            return [
+                {**advisor.cards[row["id"]], **row}
+                for row in self.board.ranked
+                if not rarity or advisor.cards[row["id"]]["rarity"] == rarity
+            ][:limit]
+        rows = advisor.search(
+            query, hero.get("id", ""), self.tier, rarity, limit, self.selection.ids
+        )
+        return [{**row, **self.board.rows[row["id"]]} for row in rows] if self.board else rows
 
     def preview_bench(self, hero_id: int) -> dict:
         """Compare the requested hero with the current pick without modifying either."""
@@ -739,12 +814,16 @@ class Runtime:
         ):
             return {}
         cid = now["champion"]["id"]
-        plan = self.svc.engine.evaluate(self.live, [*self.selection.ids, aid], self.tier)
+        plan = self.svc.engine.evaluate(
+            self.live, [*self.selection.ids, aid], self.tier, self.style_id
+        )
         table = self.svc.db["tiers"][self.tier]
         return {
             "id": aid,
             "champion": cid,
             "tier": self.tier,
+            "style": plan["style"],
+            "recommendation": self.board.rows[aid],
             "synergies": plan["synergies"],
             "slots": plan["slots"],
             "next_item": plan["next_item"],

@@ -27,6 +27,22 @@ def item_ids(player: dict) -> list[str]:
     return [str(row["itemID"]) for row in player.get("items", []) if row.get("itemID")]
 
 
+def active_threats(threat: dict, thresholds: dict) -> dict[str, float]:
+    """Only round for presentation, so gear and card cutoffs agree."""
+    if not threat.get("enemies"):
+        return {}
+    weights = {
+        **threat["scores"],
+        "ad": threat["ratio_ad"] * 100,
+        "ap": (1 - threat["ratio_ad"]) * 100,
+    }
+    return {
+        kind: score
+        for kind, score in weights.items()
+        if score > 0 and score + 1e-8 >= thresholds[kind] * (100 if kind in {"ad", "ap"} else 1)
+    }
+
+
 def fed_weight(enemy: dict, avg_level: float) -> float:
     scores = enemy.get("scores") or {}
     k, d, a = (scores.get(key, 0) for key in ("kills", "deaths", "assists"))
