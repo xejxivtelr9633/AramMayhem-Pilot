@@ -82,7 +82,8 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(package.project_files(self.temp))
         manifest.write_text("tools/source-files.txt\n")
-        self.assertEqual(list(package.project_files(self.temp)), [manifest])
+        # GitHub's Windows runner sets TEMP to an 8.3 alias such as RUNNER~1.
+        self.assertEqual(list(package.project_files(self.temp)), [manifest.resolve()])
 
     def test_reject_personal_settings(self):
         shutil.copytree(self.root / "config", self.temp / "config")
