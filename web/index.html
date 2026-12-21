@@ -86,8 +86,12 @@
     <div id="connection-note" class="notice" role="status" hidden>连接已中断，正在重连本地服务…</div>
     <div id="sync-note" class="notice good" hidden>
       <span id="sync-stage" role="status"></span>
+      <span id="sync-elapsed" hidden></span>
+      <button id="sync-cancel" type="button" hidden>取消检查</button>
       <progress id="sync-progress" aria-label="数据同步进度" value="0" max="100"></progress>
       <b id="sync-percent">0%</b>
+      <button id="sync-retry" type="button" hidden>重试</button>
+      <button id="sync-dismiss" type="button" hidden>关闭</button>
     </div>
     <aside id="update-note" class="notice good" aria-label="程序更新提醒" hidden>
       <span id="update-summary" role="status"></span>

@@ -457,6 +457,59 @@ async def test_sync_progress_shows_counts_and_recovers_after_error(component):
     assert await page.is_enabled("#sync") and await page.inner_text("#sync-text") == "同步数据"
 
 
+async def test_sync_check_shows_route_and_recovers_on_narrow_panel(component):
+    page = component
+    await page.evaluate("""() => {
+        window.actions = [];
+        window.action = name => actions.push(name);
+        state.sync = {stage:"meta", done:0, total:2, running:true, percent:0,
+          message:"获取版本清单 · 0/2 · GitHub 原站"};
+        paintSync();
+    }""")
+    assert await page.inner_text("#sync-text") == "检查中"
+    assert not await page.is_visible("#sync-progress")
+    await page.wait_for_function("$('sync-elapsed').textContent !== '已等 0 秒'")
+    await page.evaluate("""() => {
+        state.sync.message = "获取版本清单 · 0/2 · GitHub 官方接口";
+        paintSync();
+    }""")
+    assert "官方接口" in await page.inner_text("#sync-note")
+    assert await page.inner_text("#sync-elapsed") != "已等 0 秒"
+    for width in (1024, 446, 320):
+        await page.set_viewport_size({"width": width, "height": 640})
+        assert await page.evaluate("$('sync-note').scrollWidth <= $('sync-note').clientWidth")
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.locator("#sync-note").screenshot(path=ROOT / ".build" / f"check-{width}.png")
+    await page.click("#sync-cancel")
+    assert await page.evaluate("actions") == ["sync/cancel"]
+    await page.evaluate("""() => {
+        state.sync = {running:false, failed:true, percent:0,
+          message:"版本检查超时，请检查网络或代理。继续使用本地数据"};
+        paintSync();
+    }""")
+    assert await page.evaluate("syncClock === null")
+    assert await page.is_enabled("#sync")
+    assert not await page.is_visible("#sync-cancel")
+    for width in (1024, 446, 320):
+        await page.set_viewport_size({"width": width, "height": 640})
+        assert await page.evaluate("$('sync-note').scrollWidth <= $('sync-note').clientWidth")
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.locator("#sync-note").screenshot(path=ROOT / ".build" / f"error-{width}.png")
+    await page.click("#sync-dismiss")
+    await page.evaluate("paintSync()")
+    assert not await page.is_visible("#sync-note")
+    await page.evaluate("""() => {
+        state.sync.running = true;
+        state.sync.failed = false;
+        paintSync();
+        state.sync.running = false;
+        state.sync.failed = true;
+        paintSync();
+    }""")
+    await page.click("#sync-retry")
+    assert await page.evaluate("actions.at(-1)") == "sync"
+
+
 async def test_release_notice_is_deferred_and_link_is_pinned(component):
     page = component
     await page.evaluate(

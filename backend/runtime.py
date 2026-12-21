@@ -39,7 +39,7 @@ from backend.models.schemas import (
 )
 from backend.paths import PROFILE, ROOT
 from backend.preferences import Preferences, SettingsError
-from backend.progress import Progress
+from backend.progress import Progress, SyncError
 from backend.refresh import refresh
 from backend.selection_history import SelectionHistory
 from backend.updates import UpdateChecker
@@ -77,6 +77,8 @@ class Runtime:
         self.match_number = 0
         self.match_start = 0.0
         self.sync_status = {"running": False, "message": "", "percent": 0}
+        self._sync_task: asyncio.Task | None = None
+        self._retry_api_first = False
         self.listeners: set[asyncio.Queue] = set()
         self.tasks = set()
         self.screen = None
@@ -873,7 +875,41 @@ class Runtime:
             return
         self.sync_status = Progress("meta", 0, 2).status()
         self.recompute()
-        self.spawn(self._sync())
+        self._sync_task = self.spawn(self._sync())
+        self._sync_task.add_done_callback(self._sync_ended)
+
+    async def cancel_check(self):
+        # Once the worker starts downloading data it may publish a new database.
+        # Only the initial, read-only check can be interrupted from the panel.
+        task = self._sync_task
+        if (
+            task is not None
+            and self.sync_status.get("stage") == "meta"
+            and self.sync_status["done"] < self.sync_status["total"]
+        ):
+            if not task.cancelling():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    def _sync_ended(self, task: asyncio.Task):
+        # Includes cancellation before the coroutine's first instruction, and
+        # unexpected worker errors. Neither should leave the sync button locked.
+        cancelled = task.cancelled()
+        if not cancelled and (exc := task.exception()) is not None:
+            LOG.debug("同步任务异常（%s）", type(exc).__name__)
+        if task is not self._sync_task:
+            return
+        self._sync_task = None
+        if self.sync_status["running"]:
+            self.sync_status = {
+                "running": False,
+                "failed": not cancelled,
+                "message": "已取消检查，继续使用本地数据"
+                if cancelled
+                else "同步中断，继续使用本地数据",
+                "percent": self.sync_status["percent"],
+            }
+            self.recompute()
 
     def _sync_progress(self, step: Progress):
         if not self.sync_status["running"] or step.percent < self.sync_status["percent"]:
@@ -889,8 +925,10 @@ class Runtime:
                 loop.call_soon_threadsafe(self._sync_progress, step)
 
         applied = False
+        failed = False
+        api_first, self._retry_api_first = self._retry_api_first, False
         try:
-            fresh = await refresh(self.svc.db, self._sync_progress)
+            fresh = await refresh(self.svc.db, self._sync_progress, api_first=api_first)
             changed = fresh is not self.svc.db
             replacement = (
                 await asyncio.to_thread(Services, fresh, self.settings) if changed else self.svc
@@ -909,13 +947,28 @@ class Runtime:
                 self.detected = []
                 await self._start_screen()
             self._sync_progress(Progress("index", 1, 1))
-            message = f"同步完成 100% · 图标就绪 {found}/{count}"
+            result = "同步完成 100%" if changed else "数据已是最新"
+            message = f"{result} · 图标就绪 {found}/{count}"
             if found < count:
                 message = f"数据已同步 · 图标就绪 {found}/{count}，稍后可再次同步补齐"
             percent = 100
         except (httpx.HTTPError, OSError, ValueError, RuntimeError, TypeError, KeyError) as exc:
             LOG.debug("同步失败（%s）", type(exc).__name__)
-            message = "数据已同步，图标更新未完成" if applied else "同步未完成，继续使用本地数据"
+            failed = True
+            if applied:
+                message = "数据已同步，图标更新未完成"
+            else:
+                # A stuck DNS lookup can consume the entire check before the
+                # normal HTTP fallback. Start the user's next retry on the other host.
+                if isinstance(exc, SyncError) and exc.code == "check_timeout":
+                    self._retry_api_first = not api_first
+                reason = str(exc) if isinstance(exc, SyncError) else "同步未完成"
+                message = f"{reason}。继续使用本地数据"
             percent = self.sync_status["percent"]
-        self.sync_status = {"running": False, "message": message, "percent": percent}
+        self.sync_status = {
+            "running": False,
+            "message": message,
+            "percent": percent,
+            "failed": failed,
+        }
         self.recompute()

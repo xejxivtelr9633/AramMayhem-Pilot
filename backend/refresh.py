@@ -15,7 +15,12 @@ from contextlib import suppress
 
 from backend.data_sync import sync, validate
 from backend.paths import DATABASE, ROOT
-from backend.progress import Progress, Reporter, silent
+from backend.progress import Progress, Reporter, SyncError, silent
+
+# Socket timeouts do not bound a stuck resolver or a server sending a trickle
+# of bytes. Limit the two manifests together, independently of the bulk data.
+CHECK_SECONDS = 15
+DOWNLOAD_SECONDS = 480
 
 
 def records(db: dict):
@@ -46,15 +51,20 @@ def snapshot_hash():
     return hashlib.sha256(DATABASE.read_bytes()).digest() if DATABASE.is_file() else None
 
 
-def worker(seq: int):
+def worker(seq: int, *, api_first: bool = False):
     def report(step: Progress):
         # A null path distinguishes progress from normalized database records.
-        line = json.dumps([None, [step.stage, step.done, step.total]])
+        line = json.dumps([None, [step.stage, step.done, step.total, step.source]])
         sys.stdout.buffer.write((line + "\n").encode())
         sys.stdout.buffer.flush()
 
     before = snapshot_hash()
-    fresh = sync(progress=report)
+    try:
+        fresh = sync(progress=report, reuse_recent=True, api_first=api_first)
+    except SyncError as exc:
+        sys.stdout.buffer.write((json.dumps(["error", exc.code]) + "\n").encode())
+        sys.stdout.buffer.flush()
+        return
     report(Progress("load", 0, 1))
     if fresh["seq"] == seq and snapshot_hash() == before:
         return
@@ -64,34 +74,46 @@ def worker(seq: int):
         )
 
 
-async def refresh(current: dict, progress: Reporter = silent) -> dict:
-    proc = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "backend.refresh",
-        str(current["seq"]),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-        cwd=ROOT,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        limit=1024 * 1024,
-    )
+async def refresh(current: dict, progress: Reporter = silent, *, api_first: bool = False) -> dict:
+    proc = None
+    checking = True
     fresh = {}
     try:
-        async with asyncio.timeout(480):
+        async with asyncio.timeout(CHECK_SECONDS) as deadline:
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-m",
+                "backend.refresh",
+                str(current["seq"]),
+                *(["--api-first"] if api_first else []),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                cwd=ROOT,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                limit=1024 * 1024,
+            )
             async for line in proc.stdout:
                 path, value = json.loads(line)
+                if path == "error":
+                    raise SyncError(value)
                 if path is None:
-                    progress(Progress(*value))
+                    step = Progress(*value)
+                    if checking and (step.stage != "meta" or step.done == step.total):
+                        checking = False
+                        deadline.reschedule(asyncio.get_running_loop().time() + DOWNLOAD_SECONDS)
+                    progress(step)
                     continue
                 insert(fresh, path, value)
-            if await proc.wait() != 0:
+            if await proc.wait() != 0 or checking:
                 raise ValueError("后台数据更新失败")
+    except TimeoutError as exc:
+        raise SyncError("check_timeout" if checking else "download_timeout") from exc
     finally:
-        if proc.returncode is None:
+        if proc is not None and proc.returncode is None:
             with suppress(ProcessLookupError):
-                proc.terminate()
-            await proc.communicate()
+                proc.kill()
+            with suppress(TimeoutError, OSError):
+                await asyncio.wait_for(proc.communicate(), timeout=1)
     if not fresh:
         return current
     await asyncio.to_thread(validate, fresh)
@@ -99,4 +121,4 @@ async def refresh(current: dict, progress: Reporter = silent) -> dict:
 
 
 if __name__ == "__main__":
-    worker(int(sys.argv[1]))
+    worker(int(sys.argv[1]), api_first="--api-first" in sys.argv[2:])

@@ -46,6 +46,7 @@ const visionIssues = {
 };
 let state, revision = -1, rarity = "", catalog = [], byID = {}, assets = {};
 let catalogKey = "", assetsKey = "", renderedKey = "", pendingKey = "", toastTimer, requestID = 0;
+let syncClock, syncDismissed = false;
 function setNotice(id, message) {
   $(id).textContent = message || "";
   $(id).hidden = !message;
@@ -117,7 +118,7 @@ function accept(packet) {
       toast(names.length ? "已自动记录 · "+names.join("、") : "已自动记录海克斯");
     }
   }
-  if (past?.sync.running && !state.sync.running) toast(state.sync.message);
+  if (past?.sync.running && !state.sync.running && !state.sync.failed) toast(state.sync.message);
   if (state.phase !== past?.phase || state.champion?.id !== past?.champion?.id) {
     ++benchRequest;
     benchPreview = null;
@@ -167,15 +168,39 @@ async function refreshData() {
   }
 }
 function paintSync() {
-  const {running, message, percent} = state.sync;
+  const {running, message, percent, stage, done, total, failed} = state.sync;
+  const checking = running && stage === "meta" && done < total;
+  if (running) syncDismissed = false;
   const value = Math.min(100, Math.max(0, Number(percent) || 0));
   $("sync").disabled = running;
-  $("sync-text").textContent = running ? "同步 " + value + "%" : "同步数据";
-  $("sync-note").hidden = !running;
+  $("sync-text").textContent = checking ? "检查中" : running ? "同步 " + value + "%" : "同步数据";
+  $("sync-note").hidden = !running && (!failed || syncDismissed);
+  $("sync-note").classList.toggle("good", !failed);
+  $("sync-note").classList.toggle("checking", checking);
+  $("sync-retry").hidden = $("sync-dismiss").hidden = !failed;
+  $("sync-cancel").hidden = $("sync-elapsed").hidden = !checking;
+  if (checking && !syncClock) {
+    const start = performance.now();
+    const update = () => {
+      $("sync-elapsed").textContent = "已等 " + Math.floor((performance.now() - start) / 1000) + " 秒";
+    };
+    update();
+    syncClock = setInterval(update, 1000);
+  } else if (!checking && syncClock) {
+    clearInterval(syncClock);
+    syncClock = null;
+  }
+  $("sync-progress").hidden = $("sync-percent").hidden = checking || !running;
   $("sync-progress").value = value;
   $("sync-percent").textContent = value + "%";
   $("sync-stage").textContent = message;
 }
+$("sync-cancel").onclick = () => action("sync/cancel");
+$("sync-retry").onclick = () => action("sync");
+$("sync-dismiss").onclick = () => {
+  syncDismissed = true;
+  $("sync-note").hidden = true;
+};
 function paintContext() {
   const hero = state.champion, me = state.player;
   $("version").textContent = "数据 " + state.patch;

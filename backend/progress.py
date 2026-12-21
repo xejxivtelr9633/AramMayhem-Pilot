@@ -13,16 +13,36 @@ STAGES = {
     "index": ("刷新图标索引", 98, 99),
 }
 
+# Only locally defined messages can cross the worker / browser trust boundary.
+FAILURES = {
+    "timeout": "连接 GitHub 超时，请检查网络或代理",
+    "network": "无法从 GitHub 获取数据，请检查网络或代理",
+    "limit": "GitHub 请求受限，请稍后重试",
+    "invalid": "数据版本清单异常，请稍后重试",
+    "checksum": "统计数据校验失败，请稍后重试",
+    "static": "未能获取 CommunityDragon 游戏资料",
+    "check_timeout": "版本检查超时，请检查网络或代理",
+    "download_timeout": "下载数据超时，请稍后重试",
+}
+
+
+class SyncError(ValueError):
+    def __init__(self, code: str):
+        self.code = code if code in FAILURES else "invalid"
+        super().__init__(FAILURES[self.code])
+
 
 @dataclass(frozen=True, slots=True)
 class Progress:
     stage: str
     done: int
     total: int
+    source: str = ""
 
     def __post_init__(self):
         if (
             self.stage not in STAGES
+            or self.source not in ("", "raw", "api")
             or type(self.done) is not int
             or type(self.total) is not int
             or not 0 <= self.done <= self.total
@@ -37,6 +57,10 @@ class Progress:
 
     @property
     def message(self) -> str:
+        if self.stage == "meta" and self.done < self.total and self.source:
+            target = "获取版本清单" if self.done == 0 else "核验数据批次"
+            route = "GitHub 原站" if self.source == "raw" else "GitHub 官方接口"
+            return f"{target} · {self.done}/{self.total} · {route}"
         return f"{STAGES[self.stage][0]} · {self.done}/{self.total}"
 
     def status(self) -> dict:

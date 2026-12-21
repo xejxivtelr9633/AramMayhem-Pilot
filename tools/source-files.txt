@@ -89,6 +89,7 @@ tests/test_preferences.py
 tests/test_prepare_data.py
 tests/test_release.py
 tests/test_rust_engine.py
+tests/test_sync_network.py
 tests/test_sync_progress.py
 tests/test_updates.py
 tests/test_vision_matcher.py

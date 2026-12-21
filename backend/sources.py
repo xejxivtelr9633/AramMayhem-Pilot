@@ -11,9 +11,13 @@ from typing import Any
 
 import httpx
 
-from backend.progress import Progress, Reporter, silent
+from backend.progress import Progress, Reporter, SyncError, silent
 
 GITHUB = "https://raw.githubusercontent.com/czgreat/aramhex-data"
+CONTENTS = "https://api.github.com/repos/czgreat/aramhex-data/contents"
+MANIFEST_TIMEOUT = httpx.Timeout(3.0, connect=2.0)
+TABLE_TIMEOUT = httpx.Timeout(30.0, connect=5.0)
+MANIFEST_LIMIT = 512 * 1024
 CDRAGON = "https://raw.communitydragon.org/latest"
 PLUGIN = f"{CDRAGON}/plugins/rcp-be-lol-game-data/global"
 TIERS = {"all": "全体", "casual": "娱乐", "mid": "中分", "high": "前 5%"}
@@ -45,18 +49,112 @@ def download(client: httpx.Client, url: str, checksum: str | None = None) -> byt
     raise AssertionError
 
 
-def fetch_sources(client: httpx.Client, progress: Reporter = silent) -> dict[str, Any]:
-    progress(Progress("meta", 0, 2))
-    latest = json.loads(download(client, f"{GITHUB}/main/latest.json"))
-    path, seq = latest["path"], int(latest["seq"])
-    if latest["mode"] != "normal" or not re.fullmatch(r"patches/\d+\.\d+/normal", path):
-        raise ValueError("仅支持常规模式的数据")
-    root = f"{GITHUB}/data-v{seq}/{path}"
-    progress(Progress("meta", 1, 2))
-    meta = json.loads(download(client, f"{root}/meta.json", latest["files"]["meta.json"]["sha256"]))
-    if meta["patch"] != latest["patch"] or meta["mode"] != "normal" or meta["schema_version"] != 1:
-        raise ValueError("统计版本不一致")
+def github_json(
+    client: httpx.Client,
+    ref: str,
+    path: str,
+    checksum: str | None,
+    *,
+    api_first: bool = False,
+    check: int | None = None,
+    progress: Reporter = silent,
+) -> tuple[dict, bool]:
+    """Try each official endpoint once, keeping the same tag and SHA-256 on both."""
+    if checksum is not None and not re.fullmatch(r"[0-9a-f]{64}", checksum):
+        raise SyncError("checksum")
+    failure = "network"
+    for api in (api_first, not api_first):
+        if check is not None:
+            progress(Progress("meta", check, 2, "api" if api else "raw"))
+        url = f"{CONTENTS}/{path}" if api else f"{GITHUB}/{ref}/{path}"
+        try:
+            with client.stream(
+                "GET",
+                url,
+                params={"ref": ref} if api else None,
+                headers={"Accept": "application/vnd.github.raw+json"} if api else {},
+                timeout=MANIFEST_TIMEOUT if check is not None else TABLE_TIMEOUT,
+                follow_redirects=False,
+            ) as response:
+                if response.status_code == 429 or (
+                    response.status_code == 403
+                    and response.headers.get("x-ratelimit-remaining") == "0"
+                ):
+                    failure = "limit"
+                    continue
+                response.raise_for_status()
+                if check is None:
+                    body = response.read()
+                else:
+                    body = bytearray()
+                    for chunk in response.iter_bytes():
+                        if len(body) + len(chunk) > MANIFEST_LIMIT:
+                            raise ValueError("版本文件太大")
+                        body.extend(chunk)
+            if checksum is not None and hashlib.sha256(body).hexdigest() != checksum:
+                failure = "checksum"
+                continue
+            result = json.loads(body)
+            if not isinstance(result, dict) or (
+                check is not None and not isinstance(result.get("files"), dict)
+            ):
+                raise ValueError("非预期的数据格式")
+            return result, api
+        except httpx.TimeoutException:
+            if failure == "network":
+                failure = "timeout"
+        except httpx.HTTPError:
+            continue
+        except ValueError:
+            failure = "invalid"
+    raise SyncError(failure)
+
+
+def fetch_manifest(
+    client: httpx.Client, progress: Reporter = silent, *, api_first: bool = False
+) -> tuple[dict, dict, bool]:
+    latest, api = github_json(
+        client, "main", "latest.json", None, api_first=api_first, check=0, progress=progress
+    )
+    path, seq = latest.get("path"), latest.get("seq")
+    if (
+        latest.get("mode") != "normal"
+        or type(seq) is not int
+        or seq <= 0
+        or not isinstance(path, str)
+        or not re.fullmatch(r"patches/\d+\.\d+/normal", path)
+    ):
+        raise SyncError("invalid")
+    entry = latest["files"].get("meta.json")
+    if not isinstance(entry, dict) or not isinstance(entry.get("sha256"), str):
+        raise SyncError("checksum")
+    meta, api = github_json(
+        client,
+        f"data-v{seq}",
+        f"{path}/meta.json",
+        entry["sha256"],
+        api_first=api,
+        check=1,
+        progress=progress,
+    )
+    if (
+        meta.get("patch") != latest.get("patch")
+        or meta.get("patch") != path.split("/")[1]
+        or meta.get("mode") != "normal"
+        or meta.get("schema_version") != 1
+    ):
+        raise SyncError("invalid")
     progress(Progress("meta", 2, 2))
+    return latest, meta, api
+
+
+def fetch_sources(
+    client: httpx.Client,
+    progress: Reporter = silent,
+    *,
+    manifest: tuple[dict, dict, bool] | None = None,
+) -> dict[str, Any]:
+    latest, meta, api = manifest or fetch_manifest(client, progress)
     tables = ["augments.json"]
     for tier in TIERS:
         prefix = "" if tier == "all" else f"bands/{tier}/"
@@ -75,11 +173,17 @@ def fetch_sources(client: httpx.Client, progress: Reporter = silent) -> dict[str
 
     def get(key: str) -> tuple[str, Any]:
         if key in STATIC:
-            return key, json.loads(download(client, STATIC[key]))
+            try:
+                return key, json.loads(download(client, STATIC[key]))
+            except (httpx.HTTPError, ValueError) as exc:
+                raise SyncError("static") from exc
         checksum = latest["files"][key]["sha256"]
-        if not checksum or checksum != meta["files"][key]:
-            raise ValueError("统计文件清单与元数据不一致")
-        return key, json.loads(download(client, f"{root}/{key}", checksum))
+        if not isinstance(checksum, str) or checksum != meta["files"].get(key):
+            raise SyncError("checksum")
+        result, _ = github_json(
+            client, f"data-v{latest['seq']}", f"{latest['path']}/{key}", checksum, api_first=api
+        )
+        return key, result
 
     keys = [*STATIC, *tables]
     progress(Progress("tables", 0, len(keys)))

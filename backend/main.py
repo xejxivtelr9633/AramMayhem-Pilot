@@ -243,6 +243,11 @@ def create_app(
         app.state.pilot.request_sync()
         return app.state.pilot.snapshot
 
+    @app.post("/api/sync/cancel")
+    async def cancel_check():
+        await app.state.pilot.cancel_check()
+        return app.state.pilot.snapshot
+
     @app.post("/api/mock/phase")
     async def mock_phase(body: MockPhase):
         if not app.state.pilot.mock:

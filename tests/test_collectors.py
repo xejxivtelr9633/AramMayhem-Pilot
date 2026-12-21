@@ -269,7 +269,8 @@ async def test_sync_is_nonblocking_and_failure_keeps_state(monkeypatch, services
     pilot = Runtime(load_settings(), True, services)
     pilot.receive_live(fixture_json("mock_live_allgamedata.json"))
 
-    async def offline(_, progress):
+    async def offline(_, progress, *, api_first):
+        assert not api_first
         await asyncio.sleep(0.05)
         raise httpx.ConnectError("offline")
 

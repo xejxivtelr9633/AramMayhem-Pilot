@@ -8,6 +8,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -15,10 +16,12 @@ import httpx
 
 from backend.paths import DATABASE
 from backend.progress import Progress, Reporter, silent
-from backend.sources import TIERS, fetch_sources
+from backend.sources import TIERS, fetch_manifest, fetch_sources
 from backend.tooltip import TooltipValues
 
 SCHEMA = 1
+# CommunityDragon can update independently of the published statistics tag.
+REUSE_SECONDS = 6 * 60 * 60
 RARITIES = ("Silver", "Gold", "Prismatic")
 
 
@@ -168,6 +171,7 @@ def normalize(src: dict[str, Any]) -> dict:
         "schema": SCHEMA,
         "patch": meta["patch"],
         "seq": src["latest"]["seq"],
+        "meta_sha256": src["latest"]["files"]["meta.json"]["sha256"],
         "snapshot_at": meta["snapshot_at"],
         "mode": meta["mode"],
         "pool": "KIWI",
@@ -253,9 +257,38 @@ def save_db(db: dict, path: Path = DATABASE) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def sync(path: Path = DATABASE, *, progress: Reporter = silent) -> dict:
+def recent_snapshot(path: Path, latest: dict, meta: dict) -> dict | None:
+    """Only reuse a recent, locally valid snapshot of the same verified batch."""
+    try:
+        if not 0 <= time.time() - path.stat().st_mtime < REUSE_SECONDS:
+            return None
+        cached = load_db(path)
+        if (
+            cached.get("meta_sha256") == latest["files"]["meta.json"]["sha256"]
+            and cached["seq"] == latest["seq"]
+            and cached["patch"] == meta["patch"]
+            and cached["snapshot_at"] == meta["snapshot_at"]
+        ):
+            return cached
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # Missing, damaged or legacy snapshots require a full refresh.
+    return None
+
+
+def sync(
+    path: Path = DATABASE,
+    *,
+    progress: Reporter = silent,
+    reuse_recent: bool = False,
+    api_first: bool = False,
+) -> dict:
     with httpx.Client(timeout=httpx.Timeout(90, connect=10)) as client:
-        sources = fetch_sources(client, progress)
+        manifest = fetch_manifest(client, progress, api_first=api_first)
+        if reuse_recent:
+            cached = recent_snapshot(path, manifest[0], manifest[1])
+            if cached is not None:
+                return cached
+        sources = fetch_sources(client, progress, manifest=manifest)
     progress(Progress("database", 0, 2))
     db = normalize(sources)
     del sources

@@ -47,11 +47,21 @@ h2 svg {width:21px;height:21px}
   padding:10px 16px;border-radius:10px;font-size:13px}
 .notice.good {background:#163029;border-color:#285545;color:var(--mint)}
 #sync-note {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#sync-note.checking, #sync-note:not(.good) {
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 12px}
+#sync-stage {min-width:0;overflow-wrap:anywhere}
+#sync-note:not(.good) #sync-stage {text-wrap:balance}
+#sync-note button {font-weight:600;padding:3px 0}
+#sync-note button:hover {text-decoration:underline}
+#sync-elapsed,#sync-dismiss {font-size:12px;color:#c0cfda}
 #sync-progress {flex:1 1 70px;height:7px;accent-color:var(--mint);border:0;border-radius:5px;overflow:hidden}
 #sync-progress::-webkit-progress-bar {background:#0b201f}
 #sync-progress::-webkit-progress-value {background:var(--mint);border-radius:5px}
 #sync-percent {min-width:36px;text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:450px){#sync-note{gap:6px}#sync-stage{flex-basis:100%}}
+@media(max-width:395px){
+  #sync-stage{grid-column:1/-1}
+  #sync-elapsed,#sync-retry{grid-column:2}}
 #update-note {display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
 #update-summary {margin-right:auto}
 #show-update {font-weight:600}
