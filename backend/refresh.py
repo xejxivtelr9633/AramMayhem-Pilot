@@ -51,7 +51,7 @@ def snapshot_hash():
     return hashlib.sha256(DATABASE.read_bytes()).digest() if DATABASE.is_file() else None
 
 
-def worker(seq: int, *, api_first: bool = False):
+def worker(seq: int, *, first: str = "raw"):
     def report(step: Progress):
         # A null path distinguishes progress from normalized database records.
         line = json.dumps([None, [step.stage, step.done, step.total, step.source]])
@@ -60,7 +60,7 @@ def worker(seq: int, *, api_first: bool = False):
 
     before = snapshot_hash()
     try:
-        fresh = sync(progress=report, reuse_recent=True, api_first=api_first)
+        fresh = sync(progress=report, reuse_recent=True, first=first)
     except SyncError as exc:
         sys.stdout.buffer.write((json.dumps(["error", exc.code]) + "\n").encode())
         sys.stdout.buffer.flush()
@@ -74,8 +74,9 @@ def worker(seq: int, *, api_first: bool = False):
         )
 
 
-async def refresh(current: dict, progress: Reporter = silent, *, api_first: bool = False) -> dict:
+async def refresh(current: dict, progress: Reporter = silent, *, first: str = "raw") -> dict:
     proc = None
+    started = False
     checking = True
     fresh = {}
     try:
@@ -85,7 +86,10 @@ async def refresh(current: dict, progress: Reporter = silent, *, api_first: bool
                 "-m",
                 "backend.refresh",
                 str(current["seq"]),
-                *(["--api-first"] if api_first else []),
+                first,
+                # DesktopServer blocks on stdin to detect window closure. On Windows
+                # inheriting that pipe can stall Python before the worker starts.
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
                 cwd=ROOT,
@@ -98,6 +102,7 @@ async def refresh(current: dict, progress: Reporter = silent, *, api_first: bool
                     raise SyncError(value)
                 if path is None:
                     step = Progress(*value)
+                    started = True
                     if checking and (step.stage != "meta" or step.done == step.total):
                         checking = False
                         deadline.reschedule(asyncio.get_running_loop().time() + DOWNLOAD_SECONDS)
@@ -107,6 +112,8 @@ async def refresh(current: dict, progress: Reporter = silent, *, api_first: bool
             if await proc.wait() != 0 or checking:
                 raise ValueError("后台数据更新失败")
     except TimeoutError as exc:
+        if not started:
+            raise SyncError("startup_timeout") from exc
         raise SyncError("check_timeout" if checking else "download_timeout") from exc
     finally:
         if proc is not None and proc.returncode is None:
@@ -121,4 +128,4 @@ async def refresh(current: dict, progress: Reporter = silent, *, api_first: bool
 
 
 if __name__ == "__main__":
-    worker(int(sys.argv[1]), api_first="--api-first" in sys.argv[2:])
+    worker(int(sys.argv[1]), first=sys.argv[2] if len(sys.argv) > 2 else "raw")

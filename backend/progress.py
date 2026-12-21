@@ -13,6 +13,8 @@ STAGES = {
     "index": ("刷新图标索引", 98, 99),
 }
 
+SOURCE_LABELS = {"raw": "GitHub 原站", "proxy": "GH-Proxy", "api": "GitHub 官方接口"}
+
 # Only locally defined messages can cross the worker / browser trust boundary.
 FAILURES = {
     "timeout": "连接 GitHub 超时，请检查网络或代理",
@@ -21,6 +23,7 @@ FAILURES = {
     "invalid": "数据版本清单异常，请稍后重试",
     "checksum": "统计数据校验失败，请稍后重试",
     "static": "未能获取 CommunityDragon 游戏资料",
+    "startup_timeout": "同步进程启动超时，请重启助手后重试",
     "check_timeout": "版本检查超时，请检查网络或代理",
     "download_timeout": "下载数据超时，请稍后重试",
 }
@@ -42,7 +45,7 @@ class Progress:
     def __post_init__(self):
         if (
             self.stage not in STAGES
-            or self.source not in ("", "raw", "api")
+            or (self.source != "" and self.source not in SOURCE_LABELS)
             or type(self.done) is not int
             or type(self.total) is not int
             or not 0 <= self.done <= self.total
@@ -59,8 +62,9 @@ class Progress:
     def message(self) -> str:
         if self.stage == "meta" and self.done < self.total and self.source:
             target = "获取版本清单" if self.done == 0 else "核验数据批次"
-            route = "GitHub 原站" if self.source == "raw" else "GitHub 官方接口"
-            return f"{target} · {self.done}/{self.total} · {route}"
+            return f"{target} · {self.done}/{self.total} · {SOURCE_LABELS[self.source]}"
+        if self.stage == "meta" and not self.done:
+            return "正在启动同步进程"
         return f"{STAGES[self.stage][0]} · {self.done}/{self.total}"
 
     def status(self) -> dict:
@@ -71,6 +75,7 @@ class Progress:
             "stage": self.stage,
             "done": self.done,
             "total": self.total,
+            "source": self.source,
         }
 
 

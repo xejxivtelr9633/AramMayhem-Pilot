@@ -70,6 +70,7 @@ namespace AramMayhem
                 "对局统计和游戏图标需单独下载，适用各自的授权条件。准备完成后可离线使用。\n\n" +
                 "统计取自 github.com/czgreat/aramhex-data（CC BY-NC 4.0，" +
                 "仅限非商业使用），在本机筛选、合并并生成索引。\n" +
+                "统计下载失败时会尝试第三方 GH-Proxy（gh-proxy.org）和 GitHub 官方接口。\n" +
                 "静态字典与图标由 CommunityDragon 提供，权利归 Riot Games 等权利人所有。" +
                 "本项目独立开发，未经官方认可。下载会连接上述服务，不会发送对局或截图。\n" +
                 "正式模式默认每天向 GitHub 检查一次程序版本，可在「设置」中关闭。\n\n" +
@@ -102,7 +103,7 @@ namespace AramMayhem
                         "图标准备提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 if ((result == 0 || result == 2) && File.Exists(Database)) return true;
                 if (MessageBox.Show(host,
-                    "资料准备失败。请检查 GitHub、CommunityDragon 的连接和本机写入权限。\n" +
+                    "资料准备失败。请检查 GitHub、GH-Proxy、CommunityDragon 的连接和本机写入权限。\n" +
                     "也可以按说明将已合法取得的资料放入以下目录后重新打开助手。\n" + Folder,
                     "未能准备资料", MessageBoxButtons.RetryCancel,
                     MessageBoxIcon.Warning) != DialogResult.Retry) return false;

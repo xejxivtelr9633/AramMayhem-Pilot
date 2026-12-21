@@ -6,6 +6,10 @@
 
 同步流程按 [上游约定](https://github.com/czgreat/aramhex-data/blob/main/AGENTS.md) 从 `latest.json` 读取 `seq` 和 `path`，固定到同一 `data-v{seq}`。检查 `meta.json` 和每张统计表的 SHA-256，核对版本、模式、分段别名和英雄集合。下载源列表在 `backend/sources.py`。
 
+Windows 桌面宿主用后端的标准输入管道通知窗口退出。`backend.refresh` 创建同步子进程时将其标准输入接到 `DEVNULL`，让窗口关闭监听和同步互不阻塞。同步任务通过独立的标准输出管道报告进度。复测时保持桌面宿主的输入管道打开，确认收到首条带来源的进度，再检查取消、重试和窗口退出。
+
+统计下载默认依次尝试 GitHub Raw、[GH-Proxy](https://gh-proxy.com/docs/quick-start) 和 GitHub Contents API。每个文件在每条线路最多尝试一次。只请求固定公开仓库中的清单和指定批次文件，禁止跳转。每份清单最多 512 KiB，每张统计表最多 64 MiB。SHA-256 用于核对数据和清单是否一致，代理提供清单时也需信任该代理。程序更新查询和 CommunityDragon 文件不经过 GH-Proxy。
+
 | 数据 | 合并规则 |
 | --- | --- |
 | 分段 | 根目录表示 `all`，其余使用 `bands/casual`、`bands/mid` 和 `bands/high`。`top` 为 `high` 的别名。分段切换影响英雄、备战席和符文统计 |

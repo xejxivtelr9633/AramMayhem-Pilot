@@ -83,8 +83,8 @@ async def test_worker_progress_frames_cannot_become_data(changed, monkeypatch):
     initial = {"seq": 2}
     replacement = {"seq": 3 if changed else 2, "patch": "16.24"}
 
-    def sync(*, progress, reuse_recent, api_first):
-        assert reuse_recent and not api_first
+    def sync(*, progress, reuse_recent, first):
+        assert reuse_recent and first == "raw"
         progress(Progress("tables", 1, 3))
         progress(Progress("database", 2, 2))
         return replacement
@@ -119,8 +119,8 @@ async def test_sync_updates_without_polling_the_game(tmp_path, monkeypatch, fail
     pilot.listeners.add(queue)
     calls = []
 
-    async def fetch(data, report, *, api_first):
-        assert not api_first
+    async def fetch(data, report, *, first):
+        assert first == "raw"
         calls.append(data)
         report(Progress("tables", 3, 7))
         await asyncio.sleep(0)

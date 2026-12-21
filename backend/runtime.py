@@ -42,6 +42,7 @@ from backend.preferences import Preferences, SettingsError
 from backend.progress import Progress, SyncError
 from backend.refresh import refresh
 from backend.selection_history import SelectionHistory
+from backend.sources import ROUTES
 from backend.updates import UpdateChecker
 
 LOG = logging.getLogger("pilot")
@@ -78,7 +79,7 @@ class Runtime:
         self.match_start = 0.0
         self.sync_status = {"running": False, "message": "", "percent": 0}
         self._sync_task: asyncio.Task | None = None
-        self._retry_api_first = False
+        self._retry_source = "raw"
         self.listeners: set[asyncio.Queue] = set()
         self.tasks = set()
         self.screen = None
@@ -926,9 +927,9 @@ class Runtime:
 
         applied = False
         failed = False
-        api_first, self._retry_api_first = self._retry_api_first, False
+        first, self._retry_source = self._retry_source, "raw"
         try:
-            fresh = await refresh(self.svc.db, self._sync_progress, api_first=api_first)
+            fresh = await refresh(self.svc.db, self._sync_progress, first=first)
             changed = fresh is not self.svc.db
             replacement = (
                 await asyncio.to_thread(Services, fresh, self.settings) if changed else self.svc
@@ -958,10 +959,10 @@ class Runtime:
             if applied:
                 message = "数据已同步，图标更新未完成"
             else:
-                # A stuck DNS lookup can consume the entire check before the
-                # normal HTTP fallback. Start the user's next retry on the other host.
+                # A stuck resolver may use up the whole deadline on any route.
                 if isinstance(exc, SyncError) and exc.code == "check_timeout":
-                    self._retry_api_first = not api_first
+                    last = self.sync_status.get("source") or first
+                    self._retry_source = ROUTES[last][1]
                 reason = str(exc) if isinstance(exc, SyncError) else "同步未完成"
                 message = f"{reason}。继续使用本地数据"
             percent = self.sync_status["percent"]

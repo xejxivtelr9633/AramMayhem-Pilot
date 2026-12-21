@@ -6,7 +6,7 @@ Windows x64 本地桌面助手，面向国服常规海克斯大乱斗。选人�
 
 ## 下载与首次使用
 
-从[最新正式版](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/latest)下载 `AramMayhem-Pilot.exe`。目前尚未签名。可以先在下载目录用 PowerShell 核对 SHA-256，无须运行程序。
+从 [GitHub 正式版](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/latest)下载 `AramMayhem-Pilot.exe`。下载困难时可用 [GH-Proxy 备用下载](https://gh-proxy.org/https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/latest/download/AramMayhem-Pilot.exe)。EXE 未签名，运行前请用 PowerShell 计算 SHA-256，并与 GitHub 发布页上的对应版本核对。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\AramMayhem-Pilot.exe
@@ -28,7 +28,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\AramMayhem-Pilot.exe
 - Windows 版默认使用 Rust 计算敌方威胁、判断流派、规划六格装备并给海克斯评分。扩展缺失或计算报错时，助手会用 Python 重新计算本次请求。无需另装 Rust，原有设置、识别校准和本地缓存可继续使用。
 
 - 「首选英雄」按客户端返回顺序展示个人的两张或三张卡，列出胜率、样本及强化参考。请在游戏客户端选择。选定后自动收起个人卡片，继续显示队伍和公共备选席。四个数据分段均可切换。WeGame 权限不足时保留局内数据采集。
-- 点击「同步数据」时可查看版本检查的来源和等待时间，也可取消检查。原始文件下载失败时会尝试 GitHub 官方接口。主窗口的版本检查限时 15 秒，失败后仍可用本地数据。后续文件下载和图标补齐有独立进度，详见[同步说明](docs/guide.md#查看数据同步进度)。
+- v0.11.3 修复了 Windows 桌面版同步时卡在「检查数据版本 · 0/2」的问题。统计数据从 GitHub 原站下载，失败时依次尝试 GH-Proxy 和 GitHub 官方接口。版本检查限时 15 秒，可取消，失败后仍可用本地数据。文件下载和图标补齐另计进度，详见[同步说明](docs/guide.md#查看数据同步进度)。
 - 选定英雄后，在「本局流派」点选并锁定玩法。以韦鲁斯为例，可选穿甲、特效、法强爆发、法强特效或暴击。默认根据已购成装和已选强化自动判断。换英雄或本局结束后重置。
 - 首页「本局推荐」、识别卡片和小窗共用同一套推荐分。已购装备、已选强化、流派和敌方威胁都会影响评分。悬停可查看每一项加减分，旁边的百分比为历史持有胜率。锁定强化后，核心装备与后续针对装一同更新。
 - 四个强化槽位支持中文、编号、拼音和首字母检索。输入 `zghs` 可查找「珠光护手」并预览选择后的出装。

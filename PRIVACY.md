@@ -14,10 +14,10 @@
 | 操作 | 接收方和内容 |
 | --- | --- |
 | 自动检查程序更新或点击「立即检查」 | 自 v0.7.0 起，正式模式运行时默认每 24 小时访问一次 api.github.com 的本仓库最新正式版接口。GitHub 可看到 IP、时间、公开仓库路径和固定的程序名。请求不带当前版本号、用户标识、账号、令牌、对局、配置或截图。可在「设置 → 程序更新」关闭自动检查。演示模式不检查。 |
-| 确认首次准备，主动同步，或执行数据工具 | 统计文件优先从 raw.githubusercontent.com 获取，失败时可改用 api.github.com 的同一公开仓库内容接口。游戏资料和图标取自 raw.communitydragon.org。这些服务可看到 IP、时间、资源路径和所请求的数据批次。助手不随这些请求上传对局、账号、密钥或画面。 |
+| 确认首次准备，主动同步，或执行数据工具 | 统计文件优先从 raw.githubusercontent.com 获取，备用线路依次为第三方 GH-Proxy（gh-proxy.org）和 api.github.com。重试或后续文件可能直接使用备用线路。游戏资料和图标取自 raw.communitydragon.org。这些服务可看到 IP、时间、公开资源路径和数据批次。助手不随这些请求上传对局、账号、密钥或画面。 |
 | 测试参谋连接 | 向用户填写的兼容服务发送认证信息、模型名和测试文本。即使参谋未开启，主动点击测试也会发送请求。 |
 | 启用参谋并触发场景 | 向选定的服务发送版本、对局时间、英雄、等级、战绩、装备、金币、强化信息、候选和出装建议等精简文本。请求不含游戏账号、召唤师昵称、截图或客户端令牌。服务商可能收费及留存请求。关闭后停止新建议请求。 |
-| 主动打开外部链接 | 默认浏览器连接目标站点。系统的 WebView2 更新和诊断由系统设置管理。 |
+| 主动打开外部链接 | 默认浏览器连接目标站点。使用发布页或仓库说明中的 GH-Proxy 备用下载时，第三方代理会收到公开的下载路径、IP 和请求时间。系统的 WebView2 更新和诊断由系统设置管理。 |
 
 下载、系统组件和游戏数据服务适用各自政策，详见 [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)、[CommunityDragon](https://www.communitydragon.org/)、[Microsoft](https://privacy.microsoft.com/privacystatement) 和 [Riot Games](https://www.riotgames.com/en/privacy-notice)。启用参谋前请核实所选服务商的隐私政策。如果不同意发送对局摘要，请保持参谋关闭。签名审核仅针对公开构建，客户端不向 SignPath 上传个人数据。
 

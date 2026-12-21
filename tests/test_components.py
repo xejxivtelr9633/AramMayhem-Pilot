@@ -469,11 +469,15 @@ async def test_sync_check_shows_route_and_recovers_on_narrow_panel(component):
     assert await page.inner_text("#sync-text") == "检查中"
     assert not await page.is_visible("#sync-progress")
     await page.wait_for_function("$('sync-elapsed').textContent !== '已等 0 秒'")
-    await page.evaluate("""() => {
-        state.sync.message = "获取版本清单 · 0/2 · GitHub 官方接口";
-        paintSync();
-    }""")
-    assert "官方接口" in await page.inner_text("#sync-note")
+    for source in ("GH-Proxy", "GitHub 官方接口"):
+        await page.evaluate(
+            """source => {
+                state.sync.message = "获取版本清单 · 0/2 · " + source;
+                paintSync();
+            }""",
+            source,
+        )
+        assert source in await page.inner_text("#sync-note")
     assert await page.inner_text("#sync-elapsed") != "已等 0 秒"
     for width in (1024, 446, 320):
         await page.set_viewport_size({"width": width, "height": 640})

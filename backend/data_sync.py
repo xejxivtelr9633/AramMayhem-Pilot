@@ -280,10 +280,10 @@ def sync(
     *,
     progress: Reporter = silent,
     reuse_recent: bool = False,
-    api_first: bool = False,
+    first: str = "raw",
 ) -> dict:
     with httpx.Client(timeout=httpx.Timeout(90, connect=10)) as client:
-        manifest = fetch_manifest(client, progress, api_first=api_first)
+        manifest = fetch_manifest(client, progress, first=first)
         if reuse_recent:
             cached = recent_snapshot(path, manifest[0], manifest[1])
             if cached is not None:
