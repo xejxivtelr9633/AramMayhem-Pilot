@@ -159,6 +159,37 @@ def test_flow_and_denied_independent(services, fixture_json):
     assert not pilot.selection.ids
 
 
+def test_window_match_counter_survives_loading_live_gaps_and_new_socket(services, fixture_json):
+    pilot = Runtime(load_settings(), services=services)
+    live = fixture_json("mock_live_allgamedata.json")
+
+    def match():
+        return pilot.snapshot["state"]["match_number"]
+
+    pilot.receive_lcu(LCUSample("ChampSelect"))
+    assert match() == 0
+    pilot.receive_lcu(LCUSample("GameStart"))
+    assert match() == 1 and pilot.snapshot["state"]["build"] is None
+    pilot.receive_live(live)
+    pilot.receive_lcu(LCUSample("Reconnect"))
+    pilot.receive_live(None)
+    pilot.receive_live(None)
+    assert match() == 1 and not pilot.snapshot["state"]["live"]
+    pilot.receive_live(live)
+    pilot.change_card(1048)
+    assert match() == 1 and len(pilot.snapshot["state"]["build"]["slots"]) == 6
+    pilot.receive_lcu(LCUSample("EndOfGame"))
+    pilot.receive_live(None)
+    pilot.receive_live(None)
+    assert match() == 0
+    pilot.receive_lcu(LCUSample(denied=True))
+    pilot.receive_live(live)
+    assert match() == 2
+    # A second game can begin during a reconnect without an intervening idle frame.
+    pilot.receive_live({**live, "gameData": {"gameTime": 0}})
+    assert match() == 3
+
+
 def test_mock_rank_and_game_scoped_selection(services):
     pilot = Runtime(load_settings(), True, services)
     pilot.mock_phase(State.CHAMP_SELECT)

@@ -627,6 +627,9 @@ class Runtime:
         db = self.svc.db
         snap = {
             "phase": phase,
+            # Session-local counter only. A WebSocket reconnect or live data
+            # gap must not be mistaken for the start of a new game.
+            "match_number": self.match_number if phase == State.IN_GAME else 0,
             "mock": self.mock,
             "lcu": self.lcu.connected,
             "ready": self.lcu.ready if phase == State.IDLE else "",

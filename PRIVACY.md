@@ -27,6 +27,8 @@
 
 正式版在 %LOCALAPPDATA%\AramMayhem-Pilot\config 的 window-bounds.local.txt 保存主窗口左上角坐标和宽高，在 window-mini-size.local.txt 保存小窗缩放百分比。演示版的对应文件以 demo- 开头。退出后删除相应文件即可恢复默认位置或大小。不会记录显示器序列号。
 
+进游戏自动小窗的偏好保存在 config/window-auto-mini.local.txt，1 为开启（默认），0 为关闭。助手用本次运行内的递增序号区分对局，不需要账号、游戏对局编号或额外屏幕采集。出装图标来自已有的本机缓存。
+
 四选一自动避让沿用本机的卡片识别区域，只调整助手自己的窗口。重抽时按卡片位置更新，不监听游戏按键。桌面版在上述目录内的 window-avoid-four.local.txt 保存偏好，1 为开启（默认），0 为关闭。演示版使用 demo-avoid-four.local.txt。关闭海克斯识别后不会触发避让。
 
 主窗口和小窗共用不透明度。正式版、演示版分别在 `config/window-opacity.local.txt`、`config/demo-opacity.local.txt` 记录一个本机百分数。退出助手后删除对应文件可恢复完全不透明。

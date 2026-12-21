@@ -544,9 +544,28 @@ window.addEventListener("pageshow", event => { if (event.persisted) connect(); }
 if (window.chrome?.webview?.postMessage) {
   const bridge = window.chrome.webview;
   const mini = $("mini");
-  let supported = false, compact = false, lastMini = "";
+  const autoMini = $("auto-mini");
+  let supported = false, compact = false, lastMini = "", lastRoute = "";
+  let autoMiniSupported = false, matchNumber;
   const avoidFour = $("avoid-four");
-  let automatic = false, lastRow = "", mainScroll = 0;
+  let avoiding = false, lastRow = "", mainScroll = 0;
+  function syncGameWindow() {
+    $("auto-mini-setting").hidden = !autoMiniSupported || !!state?.mock;
+    if (!supported || !state || state.mock || !autoMiniSupported) return;
+    const next = state.phase === "IN_GAME" ? state.match_number : 0;
+    if (!Number.isInteger(next) || next === matchNumber) return;
+    // Do not interrupt configuration or calibration. A game can end while
+    // the dialog remains open, in which case the pending start is discarded.
+    if (next && document.querySelector("dialog[open]")) return;
+    const previous = matchNumber;
+    matchNumber = next;
+    lastRow = "";
+    if (previous > 0 || !next) bridge.postMessage("game-end");
+    if (next) bridge.postMessage("game-start");
+  }
+  autoMini.onchange = () => bridge.postMessage(autoMini.checked ? "auto-mini-on" : "auto-mini-off");
+  document.addEventListener("pilot-state",syncGameWindow);
+  document.addEventListener("close",syncGameWindow,true);
   function syncFourCards() {
     if (!supported || $("avoid-four-setting").hidden || !state) return;
     const v = state.vision || {};
@@ -622,28 +641,75 @@ if (window.chrome?.webview?.postMessage) {
     }
     if (e.target.closest("[data-expand]")) bridge.postMessage("mini-off");
   };
+  const route = $("mini-route");
+  route.addEventListener("error", event => {
+    const img = event.target;
+    if (img.tagName === "IMG") img.remove();
+  },true);
+  function paintMiniRoute(build) {
+    const rows = build.slots || [], next = build.next_item;
+    const ad = Math.round(100*build.threat.ratio_ad);
+    // The counter-build can change at the far end while the next item stays put.
+    const key = JSON.stringify([assetsKey,rows,next?.id]);
+    const summary = $("mini-summary");
+    if (key !== lastRoute) {
+      lastRoute = key;
+      updateRouteIcons(rows,next);
+      const label = next ? `<span>下一件</span><strong>${escapeHTML(next.name)}</strong>` :
+        rows.length===6 && rows.every(r=>r.owned) ? "六件已购齐" : "等待出装数据";
+      summary.innerHTML = `<b>${label}</b><small></small>`;
+    }
+    const share = `物 ${ad}% · 魔 ${100-ad}%`;
+    if (summary.lastElementChild.textContent !== share) {
+      summary.lastElementChild.textContent = share;
+      summary.title = (next ? "下一件 · "+next.name+"\n" : "") + `物理 ${ad}% · 魔法 ${100-ad}%`;
+    }
+  }
+  function updateRouteIcons(rows,next) {
+    route.innerHTML = rows.map((r,i) => {
+      const current = !r.owned && r.id === next?.id;
+      const status = r.owned ? "已购" : current ? "下一件" : "待购";
+      const text = [`第 ${i+1} 件`,r.name,status, r.price ? r.price.toLocaleString("zh-CN")+" 金" : ""]
+        .filter(Boolean).join(" · ") + (r.reason ? "\n"+r.reason : "");
+      const image = assets.items?.[r.id] ? art("items",r) : "";
+      return `<li class="${r.owned?"owned":current?"next":""}" data-item="${escapeHTML(r.id)}"
+          title="${escapeHTML(text)}" aria-label="${escapeHTML(text)}" ${current?'aria-current="step"':""}>
+        <span class="mini-gear">${image}<span class="gear-fallback" aria-hidden="true">${escapeHTML(r.name.slice(0,2))}</span>
+          ${r.owned?'<i>'+icon("check",11)+'</i>':""}</span>
+        <span class="gear-label">${escapeHTML(r.name)}</span></li>`;
+    }).join("");
+  }
   function presentSmallWindow() {
-    const game = state?.phase === "IN_GAME" && state.build?.champion;
+    const game = state?.phase === "IN_GAME";
     mini.hidden = !supported || !(game || compact);
     if (!compact) return;
     if (!game) {
-      if (state) bridge.postMessage("mini-off");
+      // Real sessions already sent game-end. Older hosts and demos use manual mode.
+      if (state && (state.mock || !autoMiniSupported)) bridge.postMessage("mini-off");
       return;
     }
-    const next = state.build.next_item;
+    const ready = !!state.build?.champion;
+    $("mini-waiting").hidden = ready;
+    $("mini-offers").hidden = $("mini-picks").hidden = $("mini-item").hidden = !ready;
+    if (!ready) {
+      $("mini-title").textContent = $("mini-title").title = "对局中 · 等待数据";
+      return;
+    }
     const v = state.vision || {};
     const issue = visionIssues[v.status];
-    const title = issue?.[0] || (automatic ? "四选一 · 自动避让" :
+    const title = issue?.[0] || (avoiding ? "四选一 · 自动避让" :
       state.reviewing ? "核对已选" : v.status==="panel" ? "识别中" :
       v.auto_record ? "自动记录" : v.enabled ? "识别中" : "手动记录");
     $("mini-title").textContent = state.champion.name + " · " +
-      (!automatic && state.style?.locked ? state.style.name + " · " : "") + title;
+      (!avoiding && state.style?.locked ? state.style.name + " · " : "") + title;
     $("mini-title").title = $("mini-title").textContent;
-    const cache = [catalogKey,assetsKey,v.enabled,v.status,v.auto_record,state.champion.id,next?.id,...state.selected,
-      ...(state.auto_ids||[]),JSON.stringify(state.offers),state.build.threat.ratio_ad].join("/");
+    paintMiniRoute(state.build);
+    const cache = [catalogKey,assetsKey,v.enabled,v.status,v.auto_record,state.champion.id,...state.selected,
+      ...(state.auto_ids||[]),JSON.stringify(state.offers)].join("/");
     if (cache === lastMini) return;
     lastMini = cache;
     const shown = state.offers?.some(group => group.length);
+    $("mini-strip").classList.toggle("no-offers",!shown);
     $("mini-offers").classList.toggle("four-offers",!!shown && state.offers.length===4);
     $("mini-offers").innerHTML = shown ? state.offers.map((group,i) => {
       const row = group[0], card = byID[row?.id];
@@ -680,16 +746,20 @@ if (window.chrome?.webview?.postMessage) {
       return card ? `<span title="${escapeHTML(card.name)}">${art("augments",card)}
         <b>${escapeHTML(card.name)}</b></span>` : `<span class="free">空位 ${i+1}</span>`;
     }).join("");
-    const ad = Math.round(100*state.build.threat.ratio_ad);
-    $("mini-item").innerHTML = (next ?
-      `${art("items",next)}<span>下一件</span> <b>${escapeHTML(next.name)}</b>` : "<b>装备栏已满</b>") +
-      `<small>物 ${ad}% · 魔 ${100-ad}%</small>`;
   }
   document.addEventListener("pilot-state",presentSmallWindow);
   $("profile-folder").hidden = false;
   $("profile-folder").onclick = () => bridge.postMessage("open-profile");
   bridge.addEventListener("message", ({data}) => {
     if (typeof data !== "string") return;
+    const gamePref = /^auto-mini-(on|off)(-temporary)?$/.exec(data);
+    if (gamePref) {
+      autoMiniSupported = true;
+      autoMini.checked = gamePref[1] === "on";
+      if (gamePref[2]) toast("自动小窗设置已调整，配置目录不可写，仅本次生效");
+      syncGameWindow();
+      return;
+    }
     const avoidance = /^avoid-four-(on|off)(-temporary)?$/.exec(data);
     if (avoidance) {
       $("avoid-four-setting").hidden = false;
@@ -722,20 +792,21 @@ if (window.chrome?.webview?.postMessage) {
       return;
     }
     if (data === "mini-on" || data === "mini-off" || data === "mini-auto") {
-      const restoreScroll = automatic && data === "mini-off";
+      const restoreScroll = avoiding && data === "mini-off";
       supported = true;
-      automatic = data === "mini-auto";
+      avoiding = data === "mini-auto";
       compact = data !== "mini-off";
       showWindowControls();
       toggleShade(false);
       document.body.classList.toggle("compact",compact);
       mini.setAttribute("aria-pressed",String(compact));
-      mini.title = automatic ? "恢复主窗口，本轮不再自动收起" :
+      mini.title = avoiding ? "恢复主窗口，本轮不再自动收起" :
         compact ? "恢复完整面板" : "将推荐缩到屏幕右上角";
       $("mini-label").textContent = compact ? "展开" : "小窗";
       lastMini = "";
       presentSmallWindow();
       window.scrollTo(0,restoreScroll ? mainScroll : 0);
+      syncGameWindow();
       syncFourCards();
       return;
     }
@@ -753,6 +824,7 @@ if (window.chrome?.webview?.postMessage) {
   bridge.postMessage("pin-status");
   bridge.postMessage("mini-status");
   bridge.postMessage("mini-size-status");
+  bridge.postMessage("auto-mini-status");
   bridge.postMessage("avoid-four-status");
   bridge.postMessage("opacity-status");
 }

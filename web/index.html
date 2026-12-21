@@ -73,9 +73,13 @@
     </div>
   </header>
   <aside id="mini-strip" aria-label="小窗推荐">
+    <div id="mini-waiting" role="status" hidden>等待对局数据，连接后显示本局出装</div>
     <div id="mini-offers"></div>
     <div id="mini-picks"></div>
-    <div id="mini-item"></div>
+    <section id="mini-item" aria-label="推荐出装">
+      <ol id="mini-route" aria-label="购买顺序"></ol>
+      <div id="mini-summary"></div>
+    </section>
   </aside>
   <main class="shell">
     <div id="banner" class="notice" role="status" hidden></div>
@@ -214,6 +218,10 @@
       <button type="button" data-page="update" aria-pressed="false">程序更新</button>
     </div>
     <section id="client-section" aria-label="客户端设置">
+      <label id="auto-mini-setting" class="setting-switch" hidden>
+        <span><b>进游戏自动小窗</b><small>每局开始时切到右上角，显示六件出装。选人和结算用主窗口，局内可随时展开。</small></span>
+        <input id="auto-mini" type="checkbox" role="switch">
+      </label>
       <div id="window-mini-size" class="opacity-card" hidden>
         <div>
           <label for="mini-size-range">小窗大小 <output id="mini-size-value">100%</output></label>
@@ -236,7 +244,7 @@
                aria-describedby="opacity-hint">
         <small id="opacity-hint">数值越小越透明。主窗口和小窗共用，松手即保存。</small>
       </div>
-      <p class="caption" id="client-mode">仅限海克斯大乱斗。首次使用时两个开关均关闭。</p>
+      <p class="caption" id="client-mode">以下两项客户端操作仅限海克斯大乱斗，默认关闭。</p>
       <label class="setting-switch">
         <span><b>自动接受对局</b><small>找到对局后自动确认一次。离开电脑前请关闭，避免接受后无法参战。</small></span>
         <input type="checkbox" id="auto-accept" role="switch">

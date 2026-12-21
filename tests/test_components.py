@@ -42,7 +42,7 @@ async def component():
             '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
             f"<style>{styles}</style><body>{header}</header>{settings}</dialog>"
             f"{calibration}</dialog>{mini}</aside>"
-            '<button id="open-settings"></button><button id="profile-folder" hidden></button>'
+            '<footer><button id="open-settings"></button><button id="profile-folder" hidden></button></footer>'
             f'<main class="shell">{syncing}</div>{release}</aside>{draft}<div id="sample-cards" hidden>{augments}</section></div></main></body></html>'
         )
         await page.add_script_tag(content=part(source, "const $ =", "function toast("))
@@ -84,6 +84,7 @@ async def component():
             }
             window.chrome = window.chrome || {};
             const windowMessages = [];
+            let autoMiniEnabled = true;
             window.chrome.webview = {
               addEventListener(_,handler){this.listener=handler;},
               postMessage(data){
@@ -92,6 +93,14 @@ async def component():
                 if (data === "opacity-status") return this.listener({data:"opacity-100"});
                 if (data === "mini-size-status") return this.listener({data:"mini-size-100"});
                 if (data === "avoid-four-status") return this.listener({data:"avoid-four-on"});
+                if (data === "auto-mini-status") return this.listener({data:"auto-mini-on"});
+                if (data === "auto-mini-on" || data === "auto-mini-off")
+                  autoMiniEnabled = data === "auto-mini-on";
+                if (data === "game-start") {
+                  if (autoMiniEnabled) this.listener({data:"mini-on"});
+                  return;
+                }
+                if (data === "game-end") return this.listener({data:"mini-off"});
                 if (data.startsWith("mini-size-save-"))
                   return this.listener({data:data.replace("mini-size-save-", "mini-size-")});
                 this.listener({data:data.replace("-status","-off").replace("opacity-save-","opacity-")});
@@ -197,6 +206,105 @@ async def test_compact_scale_only_commits_on_release_and_stays_separate(componen
     assert "仅本次生效" in await page.evaluate("historyLog.at(-1)")
     await page.evaluate("chrome.webview.listener({data:'mini-size-151'})")
     assert await page.input_value("#mini-size-range") == "150"
+    assert await page.evaluate("sent.length") == 0
+
+
+async def test_auto_game_entry_once_and_manual_expansion(component):
+    page = component
+    await page.evaluate("""() => {
+        windowMessages.length=0;
+        window.phase=(phase,match_number=0)=>{
+          Object.assign(state,{phase,match_number});
+          document.dispatchEvent(new CustomEvent('pilot-state',{detail:state}));
+        };
+        phase("CHAMP_SELECT");
+    }""")
+    assert await page.is_hidden("#mini-strip")
+    await page.evaluate("phase('IN_GAME',1)")
+    assert await page.is_visible("#mini-waiting")
+    assert await page.is_hidden("#mini-item")
+    assert await page.get_attribute("#pin", "aria-pressed") == "false"
+    await page.evaluate("""() => {
+        state.champion={id:"157",name:"亚索"};
+        state.build={champion:state.champion, slots:[], threat:{ratio_ad:.6}};
+        state.selected=[null,null,null,null];
+        for(let i=0; i<10; i++) phase('IN_GAME',1);
+    }""")
+    assert await page.is_hidden("#mini-waiting")
+    assert await page.is_visible("#mini-item")
+    assert "等待出装数据" in await page.inner_text("#mini-summary")
+    await page.evaluate("""() => {
+        const backup=state.build;
+        state.build=null;
+        phase('IN_GAME',1);
+        state.build=backup;
+        phase('IN_GAME',1);
+    }""")
+    assert await page.is_visible("#mini-strip")
+    await page.evaluate("""() => {
+        state.vision={enabled:true,status:"active",four_cards:"blocked"};
+        phase("IN_GAME",1);
+        state.vision.four_cards="visible";
+        phase("IN_GAME",1);
+        state.vision.four_cards="none";
+        phase("IN_GAME",1);
+    }""")
+    assert await page.is_visible("#mini-strip")
+    assert await page.evaluate("windowMessages.includes('four-blocked')")
+    assert await page.evaluate("windowMessages.at(-1)==='four-end'")
+    await page.click("#mini")
+    await page.evaluate("for(let i=0;i<5;i++) phase('IN_GAME',1)")
+    assert await page.is_hidden("#mini-strip")
+    assert await page.evaluate("windowMessages.filter(m=>m==='game-start').length") == 1
+    # An actual new game, even without an intervening idle snapshot.
+    await page.evaluate("phase('IN_GAME',2)")
+    assert await page.is_visible("#mini-strip")
+    await page.evaluate("phase('POST_GAME')")
+    assert await page.is_hidden("#mini-strip")
+    assert await page.is_hidden("#mini")
+    await page.evaluate("phase('IN_GAME',3)")
+    assert await page.is_visible("#mini-strip")
+    assert await page.evaluate("sent.length") == 0
+
+
+async def test_auto_game_setting_respects_dialog_and_demo(component):
+    page = component
+    await page.evaluate("""() => {
+        $('settings').onclick();
+        windowMessages.length=0;
+        window.startGame=n=>{
+            Object.assign(state,{phase:'IN_GAME',match_number:n});
+            document.dispatchEvent(new CustomEvent('pilot-state',{detail:state}));
+        };
+        startGame(1);
+    }""")
+    assert await page.is_visible("#auto-mini-setting")
+    assert await page.is_checked("#auto-mini")
+    assert "game-start" not in await page.evaluate("windowMessages")
+    await page.evaluate("$('auto-mini').click()")
+    assert not await page.is_checked("#auto-mini")
+    assert await page.is_checked("#avoid-four")
+    await page.evaluate("$('coach-settings').close()")
+    await page.wait_for_function("windowMessages.includes('game-start')")
+    assert await page.is_hidden("#mini-strip")
+    await page.evaluate("""() => {
+        $('settings').onclick();
+        $('auto-mini').click();
+        startGame(2);
+    }""")
+    assert await page.is_hidden("#mini-strip")
+    await page.evaluate("$('coach-settings').close()")
+    await page.wait_for_selector("#mini-waiting")
+    await page.evaluate("""() => {
+        $('mini').click();
+        windowMessages.length=0;
+        state.mock=true;
+        startGame(3);
+        chrome.webview.listener({data:"auto-mini-off-temporary"});
+    }""")
+    assert "仅本次生效" in await page.evaluate("historyLog.at(-1)")
+    assert await page.is_hidden("#mini-strip")
+    assert "game-start" not in await page.evaluate("windowMessages")
     assert await page.evaluate("sent.length") == 0
 
 
@@ -1068,6 +1176,111 @@ async def test_offer_cards_show_scores_and_preserve_left_to_right(component):
             await page.screenshot(path=ROOT / ".build" / f"four-offers-{w}.png")
 
 
+async def test_mini_route_tracks_all_six_items_even_when_next_unchanged(
+    component, db, fixture_json
+):
+    from backend.main import load_settings
+    from backend.paths import DATA
+    from backend.runtime import Runtime, Services
+
+    page = component
+    settings = load_settings()
+    services = Services(db, settings)
+    pilot = Runtime(settings, services=services)
+    live = fixture_json("mock_live_allgamedata.json")
+    pilot.receive_live(live)
+    initial = pilot.snapshot["state"]
+    for enemy in live["allPlayers"]:
+        if enemy["team"] != live["allPlayers"][0]["team"]:
+            enemy.update(rawChampionName="game_character_displayname_Lux", items=[])
+    pilot.receive_live(live)
+    revised = pilot.snapshot["state"]
+    assert initial["build"]["next_item"]["id"] == revised["build"]["next_item"]["id"]
+    assert initial["build"]["slots"][-1]["id"] != revised["build"]["slots"][-1]["id"]
+    live["allPlayers"][0]["items"] = [
+        {"itemID": int(item["id"]), "slot": i, "count": 1}
+        for i, item in enumerate(revised["build"]["slots"])
+    ]
+    pilot.receive_live(live)
+    complete = pilot.snapshot["state"]
+    assert complete["build"]["next_item"] is None
+    pictures = {}
+    for snapshot in (initial, revised, complete):
+        for row in snapshot["build"]["slots"]:
+            key = row["id"]
+            path = DATA / services.assets["items"][key].lstrip("/")
+            pictures[key] = "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
+
+    await page.evaluate(
+        """images => {
+        assets={items:images};
+        window.showRoute=snap=>{
+            state=snap;
+            document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+        };
+    }""",
+        pictures,
+    )
+    for n, snap in enumerate((initial, revised, complete)):
+        await page.evaluate("snap=>showRoute(snap)", snap)
+        rows = snap["build"]["slots"]
+        assert await page.is_visible("#mini-route")
+        assert await page.locator("#mini-route li").evaluate_all(
+            "nodes=>nodes.map(x=>x.dataset.item)"
+        ) == [r["id"] for r in rows]
+        await page.wait_for_function("""() => {
+            const icons=[...document.querySelectorAll('#mini-route img')];
+            return icons.length===6 && icons.every(i=>i.naturalWidth && i.naturalHeight);
+        }""")
+        assert await page.locator("#mini-route .owned i").count() == sum(r["owned"] for r in rows)
+        if n < 2:
+            assert (
+                await page.locator("#mini-route [aria-current=step]").get_attribute("data-item")
+                == snap["build"]["next_item"]["id"]
+            )
+        else:
+            assert await page.locator("#mini-route .next").count() == 0
+            assert "六件已购齐" in await page.inner_text("#mini-summary")
+        for i, row in enumerate(rows):
+            name = await page.locator("#mini-route li").nth(i).get_attribute("title")
+            assert row["name"] in name and row["reason"] in name
+        for w, h in [
+            (390, 196),
+            (390, 174),
+            (310, 164),
+            (390, 159),
+            (390, 139),
+            (390, 100),
+            (300, 100),
+        ]:
+            await page.set_viewport_size({"width": w, "height": h})
+            assert await page.evaluate("""document.documentElement.scrollWidth<=innerWidth &&
+                document.documentElement.scrollHeight<=innerHeight &&
+                $('mini-item').getBoundingClientRect().bottom<=innerHeight &&
+                Array.from($('mini-route').querySelectorAll('img')).every(img=>{
+                    const r=img.getBoundingClientRect();
+                    return r.width>=18 && r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
+                })"""), (w, h)
+            if os.getenv("PILOT_COMPONENT_SHOTS") and (n == 0 or (w, h) == (390, 196)):
+                await page.screenshot(path=ROOT / ".build" / f"route-{n}-{w}-{h}.png")
+    assert await page.evaluate("""() => {
+       const first=$('mini-route').querySelector('img');
+       state.build.threat.ratio_ad=.93;
+       showRoute(state);
+       return first===$('mini-route').querySelector('img') && $('mini-summary').textContent.includes('93%');
+    }""")
+    # A missing image cannot erase the identity, order or ownership of its slot.
+    await page.evaluate("""() => {
+       $('mini-route').querySelector('img').dispatchEvent(new Event("error"));
+       windowMessages.length=0;
+       showRoute(state);
+    }""")
+    assert await page.locator("#mini-route li").count() == 6
+    assert await page.locator("#mini-route li").first.locator(".gear-fallback").is_visible()
+    assert await page.evaluate("sent.length===0 && windowMessages.length===0")
+    await pilot.close()
+
+
 async def test_compact_preserves_pin_order_and_never_guesses_collision(component, db, fixture_json):
     from backend.main import load_settings
     from backend.paths import DATA
@@ -1089,8 +1302,11 @@ async def test_compact_preserves_pin_order_and_never_guesses_collision(component
         file = DATA / services.assets[table][key].lstrip("/")
         return "data:image/png;base64," + base64.b64encode(file.read_bytes()).decode("ascii")
 
-    item = snap["build"]["next_item"]["id"]
-    icons = {"augments": {k: png("augments", k) for k in ids}, "items": {item: png("items", item)}}
+    items = [r["id"] for r in snap["build"]["slots"]]
+    icons = {
+        "augments": {k: png("augments", k) for k in ids},
+        "items": {k: png("items", k) for k in items},
+    }
     await page.evaluate(
         """([snap,dict,images]) => {
       state=snap; byID=dict; assets=images;
@@ -1109,6 +1325,7 @@ async def test_compact_preserves_pin_order_and_never_guesses_collision(component
     ]
     assert await page.locator("#mini-picks b").inner_text() == cards["3081"]["name"]
     assert snap["build"]["next_item"]["name"] in await page.locator("#mini-item").inner_text()
+    assert await page.locator("#mini-route img").count() == 6
     await page.wait_for_function(
         "Array.from(document.querySelectorAll('#mini-strip img')).every(i=>i.naturalWidth)"
     )
@@ -1125,6 +1342,7 @@ async def test_compact_preserves_pin_order_and_never_guesses_collision(component
         if os.getenv("PILOT_COMPONENT_SHOTS"):
             await page.screenshot(path=ROOT / ".build" / f"compact-{w}.png", animations="disabled")
         assert await page.evaluate("""document.documentElement.scrollWidth<=innerWidth &&
+          document.documentElement.scrollHeight<=innerHeight &&
           $('mini-item').getBoundingClientRect().bottom<=innerHeight"""), (w, h)
     await page.evaluate("""() => {
       state.offers.push([{...state.offers[1][0],id:"1071"}]);
@@ -1143,6 +1361,7 @@ async def test_compact_preserves_pin_order_and_never_guesses_collision(component
     ]:
         await page.set_viewport_size({"width": w, "height": h})
         assert await page.evaluate("""document.documentElement.scrollWidth<=innerWidth &&
+          document.documentElement.scrollHeight<=innerHeight &&
           $('mini-item').getBoundingClientRect().bottom<=innerHeight &&
           Array.from($('mini-offers').children).every(x=>x.getBoundingClientRect().right<=innerWidth)""")
         if os.getenv("PILOT_COMPONENT_SHOTS"):

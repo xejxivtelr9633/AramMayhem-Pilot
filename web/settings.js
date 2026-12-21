@@ -108,7 +108,7 @@ async function panelPost(path, body, signal) {
     $("auto-accept").checked = !!active?.auto_accept;
     $("quick-swap").checked = !!active?.quick_swap;
     $("client-mode").textContent = state?.mock ? "模拟模式只在本次演示中生效，不接触游戏客户端。" :
-      "仅限海克斯大乱斗。首次使用时两个开关均关闭。";
+      "以下两项客户端操作仅限海克斯大乱斗，默认关闭。";
     const badges = [];
     if (active?.auto_accept) badges.push("自动接受");
     if (active?.quick_swap) badges.push("快速换人");

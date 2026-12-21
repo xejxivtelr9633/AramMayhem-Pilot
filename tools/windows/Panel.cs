@@ -70,7 +70,7 @@ namespace AramMayhem
             internal void Set(MainWindow host, CoreWebView2 browser, string command)
             {
                 string previous = mode.Message;
-                mode.Request(command, host.LayoutSettings.AvoidFour);
+                mode.Request(command, host.LayoutSettings.AvoidFour, host.LayoutSettings.AutoMini);
                 // Never bring a minimized window back to the foreground for a resize.
                 Deferred = mode.Compact != compact && host.WindowState == FormWindowState.Minimized;
                 if (Deferred) return;
@@ -203,6 +203,8 @@ namespace AramMayhem
                         case "\"mini-status\"":
                         case "\"mini-on\"":
                         case "\"mini-off\"":
+                        case "\"game-start\"":
+                        case "\"game-end\"":
                         case "\"four-blocked\"":
                         case "\"four-visible\"":
                         case "\"four-end\"":

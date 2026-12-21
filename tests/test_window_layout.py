@@ -32,6 +32,35 @@ public static class LayoutCheck
         Expect(!new AramMayhem.WindowLayout(profile, false).AvoidFour, "remember opt out");
         Expect(new AramMayhem.WindowLayout(profile, true).AvoidFour, "separate demo preference");
         Expect(layout.Handle("\"avoid-four-on-x\"") == null && !layout.AvoidFour, "exact commands only");
+        Expect(layout.AutoMini && layout.Handle("\"auto-mini-status\"") == "auto-mini-on",
+            "new and upgraded profiles default to compact on game entry");
+        Expect(layout.Handle("\"auto-mini-off\"") == "auto-mini-off", "disable game entry");
+        Expect(!new AramMayhem.WindowLayout(profile, false).AutoMini, "remember disabled");
+        Expect(new AramMayhem.WindowLayout(profile, true).AutoMini, "separate profiles");
+        Expect(layout.Handle("\"auto-mini-on-extra\"") == null && !layout.AutoMini, "no partial messages");
+        var entry = new AramMayhem.PanelMode();
+        entry.Request("game-start", true, layout.AutoMini);
+        Expect(!entry.Compact, "no automatic game entry when disabled");
+        entry.Request("four-blocked", true, layout.AutoMini);
+        Expect(entry.Message == "mini-auto", "four-card option remains independent");
+        entry.Request("four-end", true, layout.AutoMini);
+        Expect(!entry.Compact, "restore after temporary avoidance");
+        entry.Request("game-end", true, layout.AutoMini);
+        Expect(layout.Handle("\"auto-mini-on\"") == "auto-mini-on", "enable and save");
+        Expect(new AramMayhem.WindowLayout(profile, false).AutoMini, "remember enabled");
+        entry.Request("game-start", false, layout.AutoMini);
+        Expect(entry.Message == "mini-on", "entry does not depend on four-card mode");
+        entry.Request("four-blocked", true);
+        entry.Request("four-end", true);
+        Expect(entry.Message == "mini-on", "keep full-game mini after the offer");
+        entry.Request("mini-off", true);
+        entry.Request("game-start", true, layout.AutoMini);
+        Expect(!entry.Compact, "repeated start cannot undo manual expansion");
+        entry.Request("game-end", true);
+        entry.Request("game-start", true, layout.AutoMini);
+        Expect(entry.Compact, "next game opens in mini again");
+        entry.Request("game-end", true);
+        Expect(!entry.Compact, "leave mini on game end");
         var mode = new AramMayhem.PanelMode();
         mode.Request("four-blocked", layout.AvoidFour);
         Expect(!mode.Compact, "disabled");
@@ -145,6 +174,11 @@ public static class LayoutCheck
         Directory.CreateDirectory(sizeFile);
         Expect(layout.Handle("\"mini-size-save-105\"") == "mini-size-105-temporary",
             "no crash with read-only profile");
+        string autoFile = Path.Combine(config, "window-auto-mini.local.txt");
+        File.Delete(autoFile);
+        Directory.CreateDirectory(autoFile);
+        Expect(layout.Handle("\"auto-mini-off\"") == "auto-mini-off-temporary" && !layout.AutoMini,
+            "unwritable game entry setting applies for this session");
     }
 }
 '@

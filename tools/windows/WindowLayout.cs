@@ -10,15 +10,25 @@ namespace AramMayhem
     // not when moving the panel exposes the previously hidden card.
     internal sealed class PanelMode
     {
-        private bool inRow, dismissed;
+        private bool inGame, inRow, dismissed;
         private string mode = "mini-off";
         internal bool Compact { get { return mode != "mini-off"; } }
         internal string Message { get { return mode; } }
 
-        internal void Request(string command, bool allowAvoidance)
+        internal void Request(string command, bool allowAvoidance, bool autoMini = true)
         {
             switch (command)
             {
+                case "game-start":
+                    // A page reload can send another start after a manual expansion.
+                    if (inGame) return;
+                    inGame = true;
+                    if (autoMini) mode = "mini-on";
+                    break;
+                case "game-end":
+                    inGame = inRow = dismissed = false;
+                    mode = "mini-off";
+                    break;
                 case "four-blocked":
                 case "four-visible":
                     inRow = true;
@@ -43,11 +53,14 @@ namespace AramMayhem
     // Coordinates are native desktop pixels. No display names or handles are persisted.
     internal sealed class WindowLayout
     {
-        private readonly string mainFile, sizeFile, avoidFile;
+        private readonly string mainFile, sizeFile, avoidFile, autoFile;
         private static readonly Regex SizeCommand = new Regex(
             @"\A""mini-size-save-([89][05]|1[0-4][05]|150)""\z", RegexOptions.CultureInvariant);
+        private static readonly Regex ToggleCommand = new Regex(
+            @"\A""(auto-mini|avoid-four)-(status|on|off)""\z", RegexOptions.CultureInvariant);
         internal int Percent { get; private set; }
         internal bool AvoidFour { get; private set; }
+        internal bool AutoMini { get; private set; }
         internal Rectangle BeforeCompact { get; set; }
 
         internal WindowLayout(string profile, bool demo)
@@ -57,6 +70,8 @@ namespace AramMayhem
             sizeFile = prefix + "mini-size.local.txt";
             avoidFile = prefix + "avoid-four.local.txt";
             AvoidFour = Read(avoidFile) != "0";
+            autoFile = prefix + "auto-mini.local.txt";
+            AutoMini = Read(autoFile) != "0";
             int n;
             Percent = Int32.TryParse(Read(sizeFile), NumberStyles.None, CultureInfo.InvariantCulture, out n)
                 && n >= 80 && n <= 150 && n % 5 == 0 ? n : 100;
@@ -89,15 +104,22 @@ namespace AramMayhem
         internal string Handle(string json)
         {
             if (String.IsNullOrEmpty(json) || json.Length > 32) return null;
-            if (json == "\"avoid-four-status\"" || json == "\"avoid-four-on\"" || json == "\"avoid-four-off\"")
+            Match option = ToggleCommand.Match(json);
+            if (option.Success)
             {
+                string key = option.Groups[1].Value;
+                string action = option.Groups[2].Value;
+                bool onEntry = key == "auto-mini";
+                bool enabled = onEntry ? AutoMini : AvoidFour;
                 bool persisted = true;
-                if (json != "\"avoid-four-status\"")
+                if (action != "status")
                 {
-                    AvoidFour = json == "\"avoid-four-on\"";
-                    persisted = Write(avoidFile, AvoidFour ? "1" : "0");
+                    enabled = action == "on";
+                    if (onEntry) AutoMini = enabled;
+                    else AvoidFour = enabled;
+                    persisted = Write(onEntry ? autoFile : avoidFile, enabled ? "1" : "0");
                 }
-                return (AvoidFour ? "avoid-four-on" : "avoid-four-off") + (persisted ? "" : "-temporary");
+                return key + (enabled ? "-on" : "-off") + (persisted ? "" : "-temporary");
             }
             bool save = json != "\"mini-size-status\"";
             if (save)
