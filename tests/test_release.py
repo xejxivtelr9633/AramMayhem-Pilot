@@ -1,9 +1,11 @@
 """Release-boundary tests use only the Python standard library, no app process."""
 
+import hashlib
 import json
 import re
 import shutil
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -61,6 +63,43 @@ class ReleaseTests(unittest.TestCase):
             for label in ("Code signing policy", "PRIVACY.md", "未签名", "SignPath Foundation"):
                 self.assertIn(label, text)
         self.assertIn("CC BY-NC 4.0", (self.root / "THIRD_PARTY.md").read_text("utf-8"))
+
+    def test_project_license_and_third_party_notices(self):
+        terms = self.root / "LICENSE"
+        text = terms.read_text("utf-8")
+        # the-shop/mitnc@c60939f0, with only the project copyright line substituted.
+        self.assertEqual(
+            hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "49cba85427bf4a2c3324aacbc95702b64b30de67f78127b398a30953d2c02bbb",
+        )
+        project = tomllib.loads((self.root / "pyproject.toml").read_text("utf-8"))["project"]
+        self.assertEqual(project["license"], "LicenseRef-MITNC-1.0")
+        self.assertIn(f"SPDX-License-Identifier: {project['license']}", text)
+        self.assertIn("LICENSE", project["license-files"])
+        manifest = self.root / "rust/engine/Cargo.toml"
+        crate = tomllib.loads(manifest.read_text("utf-8"))["package"]
+        self.assertNotIn("license", crate)
+        self.assertEqual((manifest.parent / crate["license-file"]).resolve(), terms)
+        for file in ("README.md", "CONTRIBUTING.md", "CODE_SIGNING.md", "THIRD_PARTY.md"):
+            with self.subTest(file=file):
+                doc = (self.root / file).read_text("utf-8")
+                self.assertIn("MITNC-1.0", doc)
+                self.assertIn("](LICENSE)", doc)
+                self.assertNotIn("Free code signing provided by", doc)
+        tailwind = (self.root / "web/TAILWIND-LICENSE.txt").read_text("utf-8")
+        self.assertTrue(tailwind.startswith("MIT License"))
+        self.assertIn("Tailwind Labs", tailwind)
+
+    def test_desktop_license_access(self):
+        url = "https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/LICENSE"
+        page = (self.root / "web/index.html").read_text("utf-8")
+        panel = (self.root / "tools/windows/Panel.cs").read_text("utf-8")
+        setup = (self.root / "tools/windows/DataSetup.cs").read_text("utf-8")
+        self.assertIn(f'href="{url}"', page)
+        self.assertIn(f'args.Uri == "{url}"', panel)
+        self.assertIn('Path.Combine(RuntimeFiles.Root, "LICENSE")', setup)
+        for source in (page, setup):
+            self.assertIn("MITNC-1.0", source)
 
     def test_no_wildcard_and_no_path_escape(self):
         (self.temp / "tools").mkdir()

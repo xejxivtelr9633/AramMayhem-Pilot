@@ -1,9 +1,11 @@
 [package]
 name = "aram-mayhem-decisions"
-version = "0.10.0"
+version = "0.11.1"
+description = "海克斯大乱斗战术助手的本地推荐引擎"
+repository = "https://github.com/xejxivtelr9633/AramMayhem-Pilot"
 edition = "2024"
 rust-version = "1.97"
-license = "MIT"
+license-file = "../../LICENSE"
 publish = false
 
 [lib]

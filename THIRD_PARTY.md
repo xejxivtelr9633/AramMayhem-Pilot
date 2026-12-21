@@ -1,6 +1,6 @@
 # 第三方内容与授权边界
 
-[MIT 许可证](LICENSE)适用于本项目作者有权许可的源码、文档、规则和自绘标志。第三方软件、统计、商标及游戏素材分别遵循原权利人的条款。使用本仓库的源代码不要求下载游戏数据。构建和运行发布检查也不需要这些数据。
+[MITNC-1.0](LICENSE) 仅适用于本项目作者有权许可的源码、文档、规则和自绘标志。许可文本采用 [The Shop 发布的 MIT + NO CLAUDE 模板](https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE)，仅替换版权署名。遵守该许可的非排除方可以商用原创代码。第三方软件、统计、商标及游戏素材分别遵循原权利人的条款。使用本仓库的源代码、构建和运行发布检查均无需下载游戏数据。
 
 ## 统计和出装
 
@@ -10,9 +10,9 @@
 
 ## 游戏静态资料与图标
 
-静态字典、技能文本及图标的获取渠道是 [CommunityDragon](https://www.communitydragon.org/)，具体路径见 [backend/sources.py](backend/sources.py) 和 [backend/assets.py](backend/assets.py)。游戏文本、图案、英雄及装备形象等权利归 Riot Games 及相应权利人所有。CommunityDragon 提供访问渠道，不构成向本项目授予再许可权。图标经过本机缩放、灰度和梯度处理生成匹配模板，这些派生资源也不按 MIT 授权。
+静态字典、技能文本及图标的获取渠道是 [CommunityDragon](https://www.communitydragon.org/)，具体路径见 [backend/sources.py](backend/sources.py) 和 [backend/assets.py](backend/assets.py)。游戏文本、图案、英雄及装备形象等权利归 Riot Games 及相应权利人所有。CommunityDragon 提供访问渠道，不构成向本项目授予再许可权。图标经过本机缩放、灰度和梯度处理生成的匹配模板也不在项目许可范围内。
 
-从 v0.6.0 起，Git 源码、源码包和公开构建均不携带统计快照、游戏图标、由图标生成的模板、含游戏图像的界面截图或实机样本。代码中的名称和编号用于识别接口字段、规则和测试。测试对局为模拟数据。旧版发布物中已有的数据和素材不因公开源码改用 MIT。不要将私人缓存、截图或游戏安装文件提交到仓库、工单或签名流程。
+从 v0.6.0 起，Git 源码、源码包和公开构建均不携带统计快照、游戏图标、由图标生成的模板、含游戏图像的界面截图或实机样本。代码中的名称和编号用于识别接口字段、规则和测试。测试对局为模拟数据。旧版发布物中已有的数据和素材仍适用各自原有条款。不要将私人缓存、截图或游戏安装文件提交到仓库、工单或签名流程。
 
 使用或再发布前请核实 [Riot 开发者通用政策](https://developer.riotgames.com/policies/general)、[英雄联盟政策](https://developer.riotgames.com/docs/lol)、[Riot 粉丝创作条款](https://www.riotgames.com/en/legal)及所在区服运营方的规定。面向玩家提供产品涉及开发者登记和审核，客户端接口、自动接受等功能的允许范围需单独核实。请仅在有权使用时获取资料和启用功能。未获许可时请勿使用或分发相关资源。将资源留在本机不会授予额外权利。本项目没有声称获得 Riot Games 或腾讯的登记、许可、赞助或安全认证。
 

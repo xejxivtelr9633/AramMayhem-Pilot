@@ -30,7 +30,7 @@ def verify_zip(file: Path, source: bool):
         names = {p.removeprefix(PREFIX) for p in entries}
         require(all(p.startswith(PREFIX) for p in entries), "意外文件前缀")
         require(len({p.casefold() for p in names}) == len(entries), "文件名冲突")
-        require(expected <= names, "发布物缺少开源文件")
+        require(expected <= names, "发布物缺少清单中的文件")
         for name in names:
             parts = name.lower().split("/")
             require(".." not in parts and ":" not in name and "\\" not in name, "路径不安全")

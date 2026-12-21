@@ -168,6 +168,7 @@ namespace AramMayhem
                     if (!args.IsUserInitiated) return;
                     if (args.Uri == "https://github.com/czgreat/aramhex-data" ||
                         args.Uri == "https://creativecommons.org/licenses/by-nc/4.0/" ||
+                        args.Uri == "https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/LICENSE" ||
                         args.Uri == "https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/THIRD_PARTY.md" ||
                         args.Uri == "https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/PRIVACY.md" ||
                         args.Uri == "https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/latest" ||

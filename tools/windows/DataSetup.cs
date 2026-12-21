@@ -66,7 +66,8 @@ namespace AramMayhem
             if (File.Exists(Database)) return true;
             if (Program.SelfTest) return false;
             const string details =
-                "开源版不内置对局统计或游戏图标。首次准备完成后可离线使用。\n\n" +
+                "原创代码采用 MITNC-1.0。除第 2 条所列的 Anthropic 等主体外，其他人可依约商用。\n" +
+                "对局统计和游戏图标需单独下载，适用各自的授权条件。准备完成后可离线使用。\n\n" +
                 "统计取自 github.com/czgreat/aramhex-data（CC BY-NC 4.0，" +
                 "仅限非商业使用），在本机筛选、合并并生成索引。\n" +
                 "静态字典与图标由 CommunityDragon 提供，权利归 Riot Games 等权利人所有。" +
@@ -82,8 +83,9 @@ namespace AramMayhem
                 if (choice == DialogResult.Cancel) return false;
                 if (choice == DialogResult.No)
                 {
-                    string notices = File.ReadAllText(Path.Combine(RuntimeFiles.Root, "THIRD_PARTY.md"));
-                    using (var dialog = new Form { Text = "第三方授权说明", Width = 720,
+                    string notices = File.ReadAllText(Path.Combine(RuntimeFiles.Root, "THIRD_PARTY.md"))
+                        + "\n\n项目许可原文\n\n" + File.ReadAllText(Path.Combine(RuntimeFiles.Root, "LICENSE"));
+                    using (var dialog = new Form { Text = "第三方授权说明与项目许可", Width = 720,
                         Height = 520, StartPosition = FormStartPosition.CenterParent })
                     {
                         dialog.Controls.Add(new TextBox { Dock = DockStyle.Fill, Multiline = true,

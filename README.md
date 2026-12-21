@@ -2,7 +2,7 @@
 
 Windows x64 本地桌面助手，面向国服常规海克斯大乱斗。选人阶段比较队内和备选英雄，局内按分段检索强化符文、评估阵容威胁并给出六格出装。界面使用简体中文。
 
-**[版本下载与 SHA-256](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases)** · [使用指南](docs/guide.md) · [构建与测试](docs/engineering.md) · [隐私](PRIVACY.md) · [第三方授权](THIRD_PARTY.md) · [Code signing policy](CODE_SIGNING.md)
+**[版本下载与 SHA-256](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases)** · [使用指南](docs/guide.md) · [构建与测试](docs/engineering.md) · [隐私](PRIVACY.md) · [MITNC-1.0](LICENSE) · [第三方授权](THIRD_PARTY.md) · [Code signing policy](CODE_SIGNING.md)
 
 ## 下载与首次使用
 
@@ -12,7 +12,7 @@ Windows x64 本地桌面助手，面向国服常规海克斯大乱斗。选人�
 Get-FileHash -Algorithm SHA256 -LiteralPath .\AramMayhem-Pilot.exe
 ```
 
-1. 对照该版本公布的摘要。若文件不匹配，请勿运行。旧版 v0.5.1 及更早的安装包包含第三方资料，不能按 MIT 重新分发这些资料。
+1. 对照该版本公布的摘要。若文件不匹配，请勿运行。旧版 v0.5.1 及更早的安装包包含第三方资料，重新分发这些资料须遵循原权利人的条款。
 2. 运行单文件版时，先查看数据使用条件。确认有权使用后选择「是」，联网准备国服统计、中文静态字典和图标。选择「否」可以阅读授权说明，取消则退出。首次准备可能需要几分钟。后续核心推荐离线运行。
 3. 新版将数据保存在 `%LOCALAPPDATA%\AramMayhem-Pilot\data`。已有同结构且有权使用的本地数据时，可以在首次运行前把 `cache` 和 `assets` 放在该目录下。不要从其他人处接收可执行文件或私有配置。
 4. 对局时使用无边框模式。主窗口首次在左上角打开，之后记住位置和大小。进入对局后默认切到右上角小窗，结算时恢复主窗口。可在「设置 → 客户端」关闭自动小窗。置顶单独控制。在「设置 → 客户端」或小窗齿轮中调整小窗大小与窗口不透明度。海克斯识别、识别后记录、自动接受对局、手动点击快速换人及 AI 参谋均默认关闭，可在设置中分别启用。请先核实所在区服规则。
@@ -61,9 +61,13 @@ python -m venv .venv
 
 去掉 `--mock` 使用本机客户端。默认监听 `http://127.0.0.1:8765/`。在面板点击「同步数据」会重新访问数据源和补齐图标。文件损坏时可用 `python -m backend.data_sync --check` 检查。请使用与数据准备相同的解释器和目录。
 
-## 开源范围与数据署名
+## 项目许可与数据署名
 
-原创代码按 [MIT](LICENSE) 开放。统计来自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，在本机筛选、归一、合并并建立索引，仅供非商业使用。游戏静态资料来自 [CommunityDragon](https://www.communitydragon.org/)，权利归 Riot Games 等相应权利人所有。开源仓库及新版构建不分发统计快照、游戏图标、派生模板或游戏截图。详见[第三方声明](THIRD_PARTY.md)。
+自 v0.11.1 起，项目原创代码、文档、规则和自绘标志采用 [MITNC-1.0 · MIT + NO CLAUDE](LICENSE)。第 2 条排除 Anthropic 及该条定义的关联方、代理人和相关系统。其他使用者遵守条款即可使用、修改、分发和商用原创代码。分发时须保留版权声明和许可通知，并将第 2 条的限制传递给下游。完整条件见 [LICENSE](LICENSE)。
+
+这是源码公开的自定义许可，标识为 `LicenseRef-MITNC-1.0`。因限制特定主体，它不符合 [OSI 开源定义第 5 条](https://opensource.org/osd)。[v0.11.0](https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/v0.11.0/LICENSE) 等此前已按 MIT 发布的版本保留原许可。
+
+**第三方资料单独授权。** 统计来自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，在本机筛选、归一、合并并建立索引，仅供非商业使用。游戏静态资料来自 [CommunityDragon](https://www.communitydragon.org/)，权利归 Riot Games 等相应权利人所有。仓库及新版构建不分发统计快照、游戏图标、派生模板或游戏截图。详见[第三方声明](THIRD_PARTY.md)。
 
 本项目独立开发，未获 Riot Games 或腾讯官方背书。提供产品或使用可选客户端操作时须遵守适用的登记、审核和平台规则。
 
@@ -71,9 +75,7 @@ AramMayhem-Pilot isn't endorsed by Riot Games and doesn't reflect the views or o
 
 ## Code signing policy
 
-**当前发布物未签名。** 项目正在申请开源签名，基金会尚未签发本项目的签名。仅在获批且通过验签的发布物上适用以下说明。
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+**当前发布物未签名。** MITNC-1.0 不满足 [SignPath Foundation 免费签名计划](https://signpath.org/terms)对 OSI 认可许可证的要求。
 
 [签名政策和批准人](CODE_SIGNING.md) · [Privacy policy](PRIVACY.md) · [公开构建记录](https://github.com/xejxivtelr9633/AramMayhem-Pilot/actions/workflows/windows.yml)
 

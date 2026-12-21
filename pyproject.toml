@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aram-mayhem-pilot"
-version = "0.11.0"
-license = "MIT"
+version = "0.11.1"
+license = "LicenseRef-MITNC-1.0"
 license-files = ["LICENSE"]
 description = "Offline-first ARAM Mayhem assistant for Windows with opt-in client actions"
 requires-python = ">=3.11"
@@ -13,6 +13,9 @@ dependencies = [
     "fastapi>=0.115,<1", "uvicorn[standard]>=0.35,<1", "httpx>=0.27,<1",
     "psutil>=5.9,<8", "pypinyin>=0.52,<1", "pydantic>=2.8,<3", "python-dotenv>=1,<2"
 ]
+
+[project.urls]
+Repository = "https://github.com/xejxivtelr9633/AramMayhem-Pilot"
 
 [project.optional-dependencies]
 vision = [
