@@ -120,6 +120,45 @@ def test_does_not_accept_anvils_or_arbitrary_screen_regions(db, matcher):
     assert reader.titles.status == "standby"
 
 
+def glowing_scene(db, keys, *, text=False, badges=False, omit=()):
+    """A different depth of coloured light obscures the top of each dark face."""
+    image = scene(db, keys, text=text, badges=badges, omit=omit)
+    for i, depth in enumerate((36, 25, 72, 49)[: len(keys)]):
+        x = round(960 + (i - (len(keys) - 1) / 2) * 368)
+        glow = image[216 : 216 + depth, x - 138 : x + 138]
+        np.maximum(glow, np.array([95, 90, 105], np.uint8), out=glow)
+        if not text:
+            image[435:454, x - 72 : x + 72] = 238
+        if not badges:
+            image[464:478, x - 15 : x + 15] = 158
+    return image
+
+
+@pytest.mark.parametrize("count", [3, 4])
+@pytest.mark.parametrize("height", [720, 1080, 1440, 2160])
+def test_glowing_faces_preserve_the_title_and_exclude_category_badges(db, count, height):
+    image = glowing_scene(db, KEYS[:count])
+    band = crop(cv2.resize(image, (round(height * 16 / 9), height)))
+    row = locate(band, height)
+    assert len(row) == count
+    for face in row:
+        assert abs(face.top / height - 0.125) < 0.01
+        assert abs(face.height / height - 480 / 1080) < 0.01
+        line = title_gray(face.crops(band)[1])
+        assert np.count_nonzero(line.max(axis=1) > 200) >= round(height * 17 / 1080)
+        assert line[0].max() < 60 and line[-1].max() < 60
+
+
+def test_glow_recovery_requires_frame_evidence_and_preserves_shard_veto(db):
+    image = glowing_scene(db, KEYS[:3], badges=True)
+    band = crop(image)
+    row = locate(band, 1080)
+    assert len(row) == 3 and shard_row(band, row)
+    image[175:216] = 31
+    image[202:204] = 220  # a thin glint is not an intact upper frame
+    assert not locate(crop(image), 1080)
+
+
 def test_names_punctuation_and_untrusted_text(db):
     lookup = TitleCatalog(db)
     assert lookup.exact("更 万 用 的 瞄 准 镜", None) == "1071"
@@ -165,6 +204,20 @@ def test_only_low_confidence_and_collisions_reach_native_ocr(db):
     assert calls == ["ready"] and [h for h, w in fake.shapes] == [60, 60, 60, 60, 84, 64, 69]
     fallback.close()
     assert fake.closed
+
+
+@pytest.mark.parametrize("last,expected", [("缩小引擎", "1373"), ("缩小引拳", None)])
+def test_small_print_gets_one_more_pass_without_guessing_an_unknown_title(db, last, expected):
+    fake = FakeWindows(["未知"] * 4 + [last])
+    reader = WindowsTitles(db, factory=lambda: fake)
+    line = np.full((19, 135), 15, np.uint8)
+    line[5:15, 46:88:3] = 180
+    try:
+        hit = reader.resolve(line, None)
+        assert (hit.id if hit else None) == expected
+        assert len(fake.shapes) == 5 and fake.shapes[-1] == (44, 313)
+    finally:
+        reader.close()
 
 
 @pytest.mark.parametrize("error", [NoChineseLanguage, OSError, ImportError])
@@ -309,8 +362,10 @@ def test_repeated_icons_with_new_titles_invalidate_only_the_rerolled_card(db, ma
     ocr.close()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="需要 Windows 自带简体中文识别")
-def test_windows_reader_only_sees_title_strips_and_recovers_missing_art(db, matcher):
+@pytest.fixture
+def native_titles(db):
+    if sys.platform != "win32":
+        pytest.skip("需要 Windows 自带简体中文识别")
     pytest.importorskip("winrt.windows.media.ocr")
     try:
         probe = NativeReader()
@@ -319,41 +374,45 @@ def test_windows_reader_only_sees_title_strips_and_recovers_missing_art(db, matc
     probe.close()
     titles = WindowsTitles(db)
     try:
-        watcher = CardWatcher(matcher, titles)
-        band = crop(scene(db, text=True, omit=(0, 3)))
-        faces = locate(band, 1080)
-        assert len(faces) == 4
-        assert all(title_gray(f.crops(band)[1]).shape[0] <= 40 for f in faces)
-        assert not any(watcher.process_band(band, 1080))
-        hits = watcher.process_band(band, 1080)
-        assert titles.status == "ready"
-        assert [h.candidates for h in hits] == [(k,) for k in KEYS]
-        assert {index for index, h in enumerate(hits) if h.score == 1.0} == {0, 1, 3}
+        yield titles
     finally:
         titles.close()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="需要 Windows 自带简体中文识别")
-def test_windows_resolves_ambiguous_prismatic_row_under_panel(db, matcher):
-    pytest.importorskip("winrt.windows.media.ocr")
-    try:
-        probe = NativeReader()
-    except NoChineseLanguage:
-        pytest.skip("未安装简体中文文字识别")
-    probe.close()
+def test_windows_resolves_glowing_row_with_a_missing_icon(db, matcher, native_titles):
+    keys = ("3078", "1373", "3058")
+    frame = glowing_scene(db, keys, text=True, omit=(2,))
+    band = crop(cv2.resize(frame, (2560, 1440)))
+    reader = CardWatcher(matcher, native_titles)
+    assert not any(reader.process_band(band, 1440))
+    hits = reader.process_band(band, 1440)
+    assert [hit.candidates for hit in hits] == [(key,) for key in keys]
+    assert hits[2].score == 1.0
+
+
+def test_windows_reader_only_sees_title_strips_and_recovers_missing_art(db, matcher, native_titles):
+    watcher = CardWatcher(matcher, native_titles)
+    band = crop(scene(db, text=True, omit=(0, 3)))
+    faces = locate(band, 1080)
+    assert len(faces) == 4
+    assert all(title_gray(f.crops(band)[1]).shape[0] <= 40 for f in faces)
+    assert not any(watcher.process_band(band, 1080))
+    hits = watcher.process_band(band, 1080)
+    assert native_titles.status == "ready"
+    assert [h.candidates for h in hits] == [(k,) for k in KEYS]
+    assert {index for index, h in enumerate(hits) if h.score == 1.0} == {0, 1, 3}
+
+
+def test_windows_resolves_ambiguous_prismatic_row_under_panel(db, matcher, native_titles):
     keys = ("2098", "1349", "2005")
     box = offer_band({"width": 1920, "height": 1080, "left": 0, "top": 0})
     view = View("panel", 12, Rect(15, 0, 520, 626))
     image = view.mask(crop(scene(db, keys, text=True)), box)
-    titles = WindowsTitles(db)
-    try:
-        watcher = CardWatcher(matcher, titles)
-        assert not any(watcher.process_band(image, 1080, cover=view.cover(box)))
-        hits = watcher.process_band(image, 1080, cover=view.cover(box))
-        assert titles.status == "ready"
-        assert [hit.candidates for hit in hits] == [(key,) for key in keys]
-    finally:
-        titles.close()
+    watcher = CardWatcher(matcher, native_titles)
+    assert not any(watcher.process_band(image, 1080, cover=view.cover(box)))
+    hits = watcher.process_band(image, 1080, cover=view.cover(box))
+    assert native_titles.status == "ready"
+    assert [hit.candidates for hit in hits] == [(key,) for key in keys]
 
 
 def test_switching_card_counts_resets_confirmation_and_stale_fourth(db, matcher):

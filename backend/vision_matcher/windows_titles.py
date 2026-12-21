@@ -89,18 +89,19 @@ def title_key(gray: np.ndarray) -> bytes:
 
 
 def _variants(gray: np.ndarray):
+    def resized(height):
+        width = max(1, round(gray.shape[1] * height / gray.shape[0]))
+        return cv2.resize(gray, (width, height), interpolation=cv2.INTER_CUBIC)
+
     # Change scale first, then separate bright strokes from glints and shadows.
     for height in (60, 84, 64):
-        width = max(1, round(gray.shape[1] * height / gray.shape[0]))
-        line = cv2.resize(gray, (width, height), interpolation=cv2.INTER_CUBIC)
+        line = resized(height)
         if height == 64:
             yield cv2.threshold(line, 164, 255, cv2.THRESH_BINARY_INV)[1]
         else:
             yield 255 - line
     # The system reader can discard a two-character line with large margins.
-    line = cv2.resize(
-        gray, (round(gray.shape[1] * 45 / gray.shape[0]), 45), interpolation=cv2.INTER_CUBIC
-    )
+    line = resized(45)
     x, y, w, h = cv2.boundingRect(cv2.inRange(line, 113, 255))
     if w and h:
         short = line[y : y + h, x : x + w]
@@ -108,6 +109,12 @@ def _variants(gray: np.ndarray):
             short = cv2.resize(short, None, fx=1.4, fy=1.4, interpolation=cv2.INTER_CUBIC)
             short = cv2.erode(short, np.ones((2, 2), np.uint8))
         yield cv2.copyMakeBorder(255 - short, 12, 12, 22, 22, cv2.BORDER_CONSTANT, value=255)
+    # At small UI scales a glyph can be only 10 pixels tall. Preserve faint
+    # strokes on a final greyscale pass within the same per-title deadline.
+    if gray.shape[0] <= 26:
+        line = resized(44)
+        blurred = cv2.GaussianBlur(line, (0, 0), sigmaX=1.5)
+        yield 255 - cv2.addWeighted(line, 1.75, blurred, -0.75, 0)
 
 
 class NoChineseLanguage(Exception):

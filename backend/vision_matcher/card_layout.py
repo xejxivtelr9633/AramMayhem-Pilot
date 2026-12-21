@@ -70,15 +70,35 @@ class Face:
         return icon, name
 
 
+def _lit_top(gray, x, y, w, h):
+    """Recover a top lost to coloured light using the intact width and bottom."""
+    # The 368 x 640 inner face keeps its aspect ratio even with a portrait
+    # above it. Only extend a short contour when the actual upper trim and
+    # side rails corroborate the predicted bounds, never from width alone.
+    full = round(w * 640 / 368)
+    top = y + h - full
+    if top < 0.04 * full:
+        return None
+    trim = gray[max(0, top - round(0.07 * full)) : top, x : x + w]
+    if np.count_nonzero((trim > 115).mean(axis=1) >= 0.75) < 0.012 * full:
+        return None
+    face = Face(x + w / 2, top, full)
+    return face if _partly_visible(gray, 1.0, face) else None
+
+
 def _faces(gray: np.ndarray, scale: float, height: int) -> list[Face]:
     # Inner contours survive glowing, pale, and multicoloured borders. Decorative
     # corners, a champion portrait and the central glyph can all interrupt them.
     dark = cv2.inRange(gray, 0, 58)
-    contours, _ = cv2.findContours(dark, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    # The outer edge of a bright frame is a hole in the dark background.
+    # Only the dark components themselves can supply an inner width.
+    contours, hierarchy = cv2.findContours(dark, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     choices = []
-    for contour in contours:
+    for index, contour in enumerate(contours):
         x, y, w, h = cv2.boundingRect(contour)
-        if not (0.28 * height < h < 0.61 * height and 1.54 < h / w < 1.91):
+        if not (0.28 * height < h < 0.61 * height and 1.30 < h / w < 1.91):
+            continue
+        if hierarchy[0, index, 3] != -1:
             continue
         if y < 0.04 * h or y + h >= gray.shape[0] or x <= 0 or x + w >= gray.shape[1]:
             continue
@@ -86,11 +106,13 @@ def _faces(gray: np.ndarray, scale: float, height: int) -> list[Face]:
         # deep notch in the contour. Check the outline and actual fill separately.
         if cv2.contourArea(cv2.convexHull(contour)) < 0.86 * h * w:
             continue
+        if cv2.countNonZero(dark[y : y + h, x : x + w]) < 0.70 * h * w:
+            continue
+        if h / w < 1.71 and (lit := _lit_top(gray, x, y, w, h)) and lit.height < 0.61 * height:
+            choices.append(Face(lit.x / scale, lit.top / scale, lit.height / scale))
+            continue
         trim = gray[max(0, y - round(0.085 * h)) : y, x : x + w]
-        if (
-            trim.mean(axis=1).max() < 107
-            or cv2.countNonZero(dark[y : y + h, x : x + w]) < 0.70 * h * w
-        ):
+        if h / w <= 1.54 or trim.mean(axis=1).max() < 107:
             continue
         choices.append(Face((x + w / 2) / scale, y / scale, h / scale))
     return sorted(choices, key=lambda card: card.x)
