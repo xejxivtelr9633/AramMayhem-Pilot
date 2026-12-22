@@ -777,6 +777,10 @@ if (window.chrome?.webview?.postMessage) {
   $("profile-folder").onclick = () => bridge.postMessage("open-profile");
   bridge.addEventListener("message", ({data}) => {
     if (typeof data !== "string") return;
+    if (data.startsWith("upgrade:")) {
+      document.dispatchEvent(new CustomEvent("pilot-upgrade",{detail:data.slice(8)}));
+      return;
+    }
     const gamePref = /^auto-mini-(on|off)(-temporary)?$/.exec(data);
     if (gamePref) {
       autoMiniSupported = true;

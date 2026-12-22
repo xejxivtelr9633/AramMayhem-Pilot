@@ -417,7 +417,18 @@ footer .legal {flex-basis:100%;line-height:1.6}
 .release-versions b {display:block;font-size:20px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #update-latest[data-new=true] {color:var(--mint)}
 .update-result {margin:14px 0}
-#release-link {display:inline-flex;align-items:center;justify-content:center}
+.update-details,#update-transfer {display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+.update-details {justify-content:space-between;margin-top:6px}
+#update-time {margin:0}
+#release-link {font-size:12px;color:var(--cyan)}
+#release-link:hover {text-decoration:underline}
+#update-transfer {margin:8px 0;font-size:13px;color:var(--mint)}
+#update-progress {height:7px;flex:1 1 70px;min-width:0;border-radius:5px;overflow:hidden;accent-color:var(--mint)}
+#update-progress::-webkit-progress-bar {background:#0b1320}
+#update-progress::-webkit-progress-value {background:var(--mint);border-radius:5px}
+#update-route {font-size:12px;margin:12px 0 0;color:#c1cfdf}
+#update-route input {flex:none}
+#install-update:disabled {cursor:not-allowed}
 #client-section,#vision-section {padding-bottom:19px}
 #vision-section {padding-bottom:0}
 #vision-fields>*+* {margin-top:12px}

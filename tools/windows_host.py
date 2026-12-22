@@ -108,6 +108,7 @@ def compile_launchers(output: Path, payload: Path | None = None) -> list[Path]:
             SOURCES / "WindowOpacity.cs",
             SOURCES / "RuntimeFiles.cs",
             SOURCES / "DataSetup.cs",
+            SOURCES / "DesktopUpdate.cs",
             SOURCES / "PilotServer.cs",
         )
         targets.append(target)

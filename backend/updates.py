@@ -1,4 +1,4 @@
-"""Read public release metadata only. The assistant never downloads or executes an update."""
+"""Read-only background checks. Only the separate desktop worker can install an update."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from backend.preferences import _replace
 REPOSITORY = "xejxivtelr9633/AramMayhem-Pilot"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
+EXE = "AramMayhem-Pilot.exe"
 CURRENT = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
 VERSION = r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}"
 INTERVAL = 24 * 60 * 60
@@ -34,7 +35,7 @@ def version_number(value: str) -> tuple[int, ...]:
     return tuple(map(int, value.split(".")))
 
 
-def release_version(data: object) -> str:
+def release_asset(data: object) -> tuple[str, dict]:
     if (
         not isinstance(data, dict)
         or data.get("draft") is not False
@@ -48,21 +49,25 @@ def release_version(data: object) -> str:
     assets = data.get("assets")
     if data.get("html_url") != f"{RELEASES}/tag/{tag}" or not isinstance(assets, list):
         raise ValueError("发布来源无效")
-    name = "AramMayhem-Pilot.exe"
-    for asset in assets:
-        if (
-            isinstance(asset, dict)
-            and asset.get("name") == name
-            and asset.get("state") == "uploaded"
-            and type(asset.get("size")) is int
-            and asset["size"] > 0
-            and asset.get("browser_download_url") == f"{RELEASES}/download/{tag}/{name}"
-        ):
-            return tag[1:]
-    raise ValueError("正式版尚未提供可用程序")
+    files = [a for a in assets if isinstance(a, dict) and a.get("name") == EXE]
+    if len(files) != 1:
+        raise ValueError("正式版尚未提供唯一的程序文件")
+    asset = files[0]
+    if (
+        asset.get("state") != "uploaded"
+        or type(asset.get("size")) is not int
+        or asset["size"] <= 0
+        or asset.get("browser_download_url") != f"{RELEASES}/download/{tag}/{EXE}"
+    ):
+        raise ValueError("正式版尚未提供可用程序")
+    return tag[1:], asset
 
 
-async def fetch_release(*, transport: httpx.AsyncBaseTransport | None = None) -> str:
+def release_version(data: object) -> str:
+    return release_asset(data)[0]
+
+
+async def fetch_asset(*, transport: httpx.AsyncBaseTransport | None = None) -> tuple[str, dict]:
     # TLS setup can touch the disk. Keep that off the collector event loop too.
     async with asyncio.timeout(DEADLINE):
         client = await asyncio.to_thread(
@@ -89,7 +94,11 @@ async def fetch_release(*, transport: httpx.AsyncBaseTransport | None = None) ->
                 if len(raw) + len(chunk) > MAX_BYTES:
                     raise ValueError("版本信息过长")
                 raw.extend(chunk)
-            return release_version(json.loads(raw))
+            return release_asset(json.loads(raw))
+
+
+async def fetch_release(*, transport: httpx.AsyncBaseTransport | None = None) -> str:
+    return (await fetch_asset(transport=transport))[0]
 
 
 class _Cache(BaseModel):

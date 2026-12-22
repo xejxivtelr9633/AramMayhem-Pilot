@@ -14,6 +14,7 @@ data/
 dist/
 runtime/
 .build/
+.pilot-update-*/
 records/
 config/*.pinned
 *.pfx

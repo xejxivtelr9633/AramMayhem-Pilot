@@ -41,6 +41,8 @@ backend/selection_history.py
 backend/sources.py
 backend/tooltip.py
 backend/updates.py
+backend/upgrade.py
+backend/upgrade_worker.py
 backend/vision_matcher/__init__.py
 backend/vision_matcher/card_layout.py
 backend/vision_matcher/card_watcher.py
@@ -92,6 +94,7 @@ tests/test_rust_engine.py
 tests/test_sync_network.py
 tests/test_sync_progress.py
 tests/test_updates.py
+tests/test_upgrade.py
 tests/test_vision_matcher.py
 tests/test_window_guard.py
 tests/test_window_layout.py
@@ -109,6 +112,7 @@ tools/verify_release.py
 tools/windows-requirements.txt
 tools/windows/BuildIcon.cs
 tools/windows/DataSetup.cs
+tools/windows/DesktopUpdate.cs
 tools/windows/Panel.cs
 tools/windows/PilotServer.cs
 tools/windows/Program.cs

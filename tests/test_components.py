@@ -89,6 +89,7 @@ async def component():
               addEventListener(_,handler){this.listener=handler;},
               postMessage(data){
                 windowMessages.push(data);
+                if (data.startsWith("upgrade-")) return;
                 if (data.startsWith("opacity-preview-")) return;
                 if (data === "opacity-status") return this.listener({data:"opacity-100"});
                 if (data === "mini-size-status") return this.listener({data:"mini-size-100"});
@@ -591,6 +592,108 @@ async def test_manual_update_check_offline_and_toggle(component):
     await page.evaluate("state.mock=true; document.dispatchEvent(new Event('pilot-state'))")
     assert await page.is_disabled("#check-update")
     assert await page.is_disabled("#auto-update")
+
+
+async def test_desktop_upgrade_download_ready_and_game_guard(component):
+    page = component
+    await page.evaluate("""() => {
+      state.update = {current:"0.11.4", latest:"0.12.0", checked_at:1800000000, enabled:true,
+        available:true, url:"https://ignored.invalid"};
+      state.phase = "IDLE";
+      state.sync = {running:false};
+      window.emit = data => chrome.webview.listener({data:"upgrade:" + data});
+      window.frame = data => emit("0.12.0:github:" + data);
+      window.repaint = () => document.dispatchEvent(new Event("pilot-state"));
+      repaint();
+      $("show-update").click();
+    }""")
+    assert not await page.is_visible("#download-update")
+    await page.evaluate("emit('idle')")
+    assert await page.is_visible("#download-update")
+    assert not await page.is_checked("#update-proxy")
+    assert await page.evaluate("windowMessages.filter(x=>x.startsWith('upgrade-'))") == [
+        "upgrade-status"
+    ]
+    await page.click("#download-update")
+    assert await page.evaluate("windowMessages.at(-1)") == "upgrade-github:0.12.0"
+    await page.evaluate("frame('checking');frame('progress:41943040:83886080')")
+    assert await page.inner_text("#update-percent") == "50%"
+    assert "40.0 / 80.0 MB" in await page.inner_text("#update-status")
+    assert await page.is_visible("#cancel-update")
+    assert not await page.is_visible("#download-update")
+    assert not await page.is_visible("#install-update")
+    for width in (640, 446, 320):
+        await page.set_viewport_size({"width": width, "height": 620})
+        if os.getenv("PILOT_COMPONENT_SHOTS"):
+            await page.locator("#coach-settings").screenshot(
+                path=ROOT / ".build" / f"transfer-{width}.png"
+            )
+        assert await page.evaluate(
+            "['coach-settings','update-section'].every(id => $(id).scrollWidth <= $(id).clientWidth)"
+        )
+    await page.evaluate("frame('verifying');frame('ready');$('coach-settings').close()")
+    assert "已就绪" in await page.inner_text("#update-summary")
+    await page.click("#show-update")
+    assert "SHA-256" in await page.inner_text("#update-status")
+    assert await page.is_enabled("#install-update")
+    if os.getenv("PILOT_COMPONENT_SHOTS"):
+        await page.locator("#coach-settings").screenshot(path=ROOT / ".build" / "ready-320.png")
+    for change in (
+        {"phase": "CHAMP_SELECT"},
+        {"phase": "IN_GAME"},
+        {"phase": "IDLE", "ready": "pending"},
+        {"ready": "", "live": True},
+        {"live": False, "sync": {"running": True}},
+    ):
+        await page.evaluate("change=>{Object.assign(state,change);repaint()}", change)
+        assert await page.is_disabled("#install-update")
+        await page.evaluate("$('install-update').onclick()")
+    assert not await page.evaluate("windowMessages.includes('upgrade-install')")
+    await page.evaluate("state.phase='POST_GAME';state.sync.running=false;repaint()")
+    await page.click("#install-update")
+    assert await page.evaluate("windowMessages.at(-1)") == "upgrade-install"
+    await page.evaluate("frame('preparing')")
+    assert await page.is_disabled("#install-update")
+    await page.evaluate("frame('blocked')")
+    assert await page.is_enabled("#install-update")
+    await page.click("#cancel-update")
+    assert await page.evaluate("windowMessages.at(-1)") == "upgrade-cancel"
+    await page.evaluate("frame('cancelled')")
+    assert "已取消" in await page.inner_text("#update-status")
+    assert await page.is_visible("#download-update")
+    assert not await page.evaluate("sent.length")
+
+
+async def test_desktop_upgrade_failure_retry_and_manual_proxy(component):
+    page = component
+    await page.set_viewport_size({"width": 446, "height": 610})
+    await page.evaluate("""() => {
+      state.update = {current:"0.11.4", latest:"0.12.0", enabled:false, available:true};
+      state.phase = "IDLE";
+      window.emit = data => chrome.webview.listener({data:"upgrade:" + data});
+      emit("idle");
+      $("settings").click();
+      document.querySelector("[data-page=update]").click();
+    }""")
+    assert await page.is_visible("#download-update")
+    assert not await page.is_visible("#update-note")
+    if os.getenv("PILOT_COMPONENT_SHOTS"):
+        await page.locator("#coach-settings").screenshot(path=ROOT / ".build" / "download-446.png")
+    await page.click("#download-update")
+    await page.evaluate("emit('0.12.0:github:error:network')")
+    assert "下载中断" in await page.inner_text("#update-status")
+    assert await page.is_visible("#release-link")
+    await page.check("#update-proxy")
+    await page.click("#download-update")
+    assert await page.evaluate("windowMessages.at(-1)") == "upgrade-proxy:0.12.0"
+    await page.evaluate("emit('0.12.0:proxy:progress:123:1000')")
+    assert "GH-Proxy" in await page.inner_text("#update-status")
+    await page.evaluate("emit('0.12.0:proxy:error:integrity')")
+    assert "SHA-256" in await page.inner_text("#update-status")
+    assert not await page.is_visible("#install-update")
+    await page.evaluate("state.mock=true;document.dispatchEvent(new Event('pilot-state'))")
+    assert not await page.is_visible("#download-update")
+    assert not await page.is_visible("#install-update")
 
 
 async def test_isolated_pin_and_api(component):

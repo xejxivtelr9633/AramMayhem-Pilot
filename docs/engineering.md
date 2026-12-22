@@ -110,7 +110,15 @@ python -m tools.benchmark_engine
 
 程序、Windows 文件属性和发布工具共用 `pyproject.toml` 的版本号。正式模式启动约 10 秒后评估检查时间。上次尝试至今不足 24 小时则复用本地记录，连续运行也会定期检查。手动检查可跳过等待，同一时间多个请求共用一次检查。切换自动检查不会改写旧版严格校验的 `settings.json`。退出时取消计时器及未完成的网络请求。
 
-独立任务只读取本仓库的 [GitHub 正式版接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)，保留 TLS 校验，禁止重定向，响应上限 256 KiB，总时限 8 秒。只接受含有本项目已上传 EXE 的非草稿正式版，按 `v主.次.补丁` 数值比较。状态写入 `state.update`，不触发推荐重算或参谋请求。网页根据数字版本构造发布页地址，桌面宿主再次核对地址及用户点击。程序不执行远端内容。更新模块的离线测试可单独运行 `python -m pytest tests/test_updates.py`，无需游戏数据。
+检查任务只读取本仓库的 [GitHub 正式版接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)，保留 TLS 校验，禁止重定向，响应上限 256 KiB，总时限 8 秒。只接受含有唯一已上传目标 EXE 的非草稿正式版，按 `v主.次.补丁` 数值比较。状态写入 `state.update`，不触发推荐重算或参谋请求。
+
+### 单文件桌面版的更新流程
+
+- `DesktopUpdate.cs` 只接收本机内置面板发出的固定命令。下载请求限定为数字版本号和预设来源，不接受路径、网址或命令行参数。演示、源码、外部浏览器及文件夹版不能触发替换。没有新增安装或关机 HTTP 接口。
+- `backend.upgrade_worker` 由桌面窗口直接启动。它复核本机服务状态，并通过 GitHub 正式版接口重新取得 [发布文件摘要](https://docs.github.com/en/rest/releases/assets#get-a-release-asset)。仅下载指定的更高版本。可选 GH-Proxy 仅传输文件。下载不超过 256 MiB、限时 10 分钟，最多两次跳转到指定的 GitHub HTTPS 文件节点。完成后核对文件长度、SHA-256 及 Windows x64 文件头。校验只能确认与 GitHub 发布文件一致，签名状态见[签名政策](../CODE_SIGNING.md)。
+- 用户确认重启后，更新进程复核文件、备份原程序并再次查询本地对局和同步状态。仅在窗口通过私有管道确认并退出后才开始替换。工作进程只处理启动它的父进程对应的 EXE，保留指定端口。新版在首次面板数据就绪后写回加载标志。明确启动失败时尝试回退，无法确认时保留原备份，不强制关闭进程。
+
+更新模块的离线测试可单独运行 `python -m pytest tests/test_updates.py tests/test_upgrade.py`。Windows 管道测试使用独立的回显程序，无需游戏数据，不启动助手。
 
 ## 图标与参谋
 

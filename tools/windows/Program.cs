@@ -13,9 +13,25 @@ namespace AramMayhem
     {
         internal const string Name = "海克斯大乱斗 · 战术助手";
         internal static bool Demo, SelfTest;
+        internal static bool Updating;
+        private static Guid trial;
         internal static int Port, Result;
         internal static readonly PilotServer Server = new PilotServer();
         internal static EventWaitHandle Activate;
+
+        internal static void ConfirmUpdate()
+        {
+            if (!Updating) return;
+            Updating = false;
+            // Only acknowledge after both the service and the first WebView state loaded.
+            string folder = Path.Combine(RuntimeFiles.ExeFolder, ".pilot-update-" + trial.ToString("N"));
+            try
+            {
+                using (File.Open(Path.Combine(folder, "loaded"), FileMode.CreateNew)) { }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
 
         internal static void Open(string path)
         {
@@ -44,6 +60,10 @@ namespace AramMayhem
                 }
             }
             if (SelfTest) Result = 3;
+            const string trialKey = "ARAM_MAYHEM_UPDATE_TRIAL";
+            Updating = !SelfTest && !Demo && RuntimeFiles.Bundled &&
+                Guid.TryParseExact(Environment.GetEnvironmentVariable(trialKey), "N", out trial);
+            Environment.SetEnvironmentVariable(trialKey, null);
             string key = @"Local\AramMayhem-" + RuntimeFiles.Identity + (Demo ? "-Demo" : "-Live");
             if (SelfTest) key += "-Check";
             bool first;
@@ -59,7 +79,7 @@ namespace AramMayhem
                 }
                 catch (Exception)
                 {
-                    if (!SelfTest)
+                    if (!SelfTest && !Updating)
                         MessageBox.Show("窗口未能启动。请检查运行文件是否完整。", Name,
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
                     Result = 1;
@@ -196,7 +216,7 @@ namespace AramMayhem
             status.Text = message;
             folder.Visible = Directory.Exists(RuntimeFiles.Profile);
             browser.Visible = address != null;
-            if (Program.SelfTest) Close();
+            if (Program.SelfTest || Program.Updating) Close();
         }
 
         private void ViewFailed()
@@ -250,6 +270,7 @@ namespace AramMayhem
                 panel.Focus();
                 Text = caption;
                 Program.Result = 0;
+                Program.ConfirmUpdate();
                 if (Program.SelfTest) Close();
             }
             catch (OperationCanceledException) { if (!stopping) Problem("启动已取消。", 11); }

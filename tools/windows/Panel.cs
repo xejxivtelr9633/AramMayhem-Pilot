@@ -186,6 +186,10 @@ namespace AramMayhem
                 host.TopMost = File.Exists(marker);
                 var compact = new CompactWindow(view);
                 var opacity = new WindowOpacity(RuntimeFiles.Profile, demo);
+                DesktopUpdate update = null;
+                if (!demo && !Program.SelfTest && RuntimeFiles.Bundled)
+                    update = new DesktopUpdate(new Uri(address).Port, browser.PostWebMessageAsString,
+                        host.Close, token);
                 host.Resize += delegate
                 {
                     if (compact.Deferred && host.WindowState != FormWindowState.Minimized &&
@@ -195,6 +199,7 @@ namespace AramMayhem
                 browser.WebMessageReceived += delegate(object sender, CoreWebView2WebMessageReceivedEventArgs args)
                 {
                     if (args.Source != address || token.IsCancellationRequested) return;
+                    if (update != null && update.Handle(args.WebMessageAsJson)) return;
                     switch (args.WebMessageAsJson)
                     {
                         case "\"open-profile\"": Program.Open(RuntimeFiles.Profile); break;
