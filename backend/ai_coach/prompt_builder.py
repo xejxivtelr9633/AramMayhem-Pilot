@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from backend import MAX_PICKS
 from backend.ai_coach.trigger_guard import Scene
 from backend.engine.threats import item_ids, player_and_teams
 
@@ -64,7 +65,7 @@ def build_prompt(
     valid = valid_items(engine, plan, me, tier)
     next_item = plan["next_item"]["name"] if plan["next_item"] else None
     cards = db["augments"]
-    locks = [cards[str(k)] for k in selected if str(k) in cards][:4]
+    locks = [cards[str(k)] for k in selected if str(k) in cards][:MAX_PICKS]
     choices = [cards[str(k)] for k in candidates if str(k) in cards][:4]
     seconds = int(live.get("gameData", {}).get("gameTime", 0))
     threat = plan["threat"]

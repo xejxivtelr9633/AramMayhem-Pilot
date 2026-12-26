@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from backend import MAX_PICKS
 from backend.preferences import _replace
 
 LIMIT = 10
@@ -42,7 +43,9 @@ class SelectionHistory:
                 "date": row["date"][:16],
                 "hero": db["champions"][row["hero"]]["name"],
                 "cards": [
-                    db["augments"][k]["name"] for k in row["cards"][:4] if k in db["augments"]
+                    db["augments"][k]["name"]
+                    for k in row["cards"][:MAX_PICKS]
+                    if k in db["augments"]
                 ],
             }
             for row in self.entries()

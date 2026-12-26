@@ -86,6 +86,8 @@ class _Desktop:
             return function
 
         self.foreground = bind("GetForegroundWindow", wt.HWND)
+        self._cursor = bind("GetCursorPos", wt.BOOL, ctypes.POINTER(wt.POINT))
+        self._style = bind("GetWindowLongW", wt.LONG, wt.HWND, ctypes.c_int)
         self._point = bind("WindowFromPoint", wt.HWND, wt.POINT)
         self._ancestor = bind("GetAncestor", wt.HWND, wt.HWND, wt.UINT)
         self._visible = bind("IsWindowVisible", wt.BOOL, wt.HWND)
@@ -105,6 +107,15 @@ class _Desktop:
         window = self._point(wt.POINT(x, y))
         return self._ancestor(window, 2) if window else None  # GA_ROOT
 
+    def cursor(self):
+        pt = wt.POINT()
+        return (pt.x, pt.y) if self._cursor(ctypes.byref(pt)) else None
+
+    def pinned_pass_through(self):
+        # WindowFromPoint deliberately sees through the pinned mini panel.
+        # Still mask its pixels in screenshots. WS_EX_TOPMOST | LAYERED | TRANSPARENT.
+        return self._style(self.panel, -20) & 0x80028 == 0x80028
+
     def bounds(self, window):
         rect = wt.RECT()
         if self._visible(window) and not self._minimized(window) and self._rect(window, rect):
@@ -115,6 +126,24 @@ class _Desktop:
 @cache
 def _desktop():
     return _Desktop()
+
+
+def game_cursor(view: View):
+    """A point in the foreground game's own window. Never inspect buttons or install hooks."""
+    if view.status != "active" or not view.game or sys.platform != "win32":
+        return None
+    try:
+        desktop = _desktop()
+        if desktop.foreground() != view.game:
+            return None
+        point = desktop.cursor()
+        if not point or (view.panel and view.panel.contains(*point)):
+            return None
+        if desktop.at(*point) == view.game and desktop.foreground() == view.game:
+            return point
+    except (AttributeError, OSError, ValueError):
+        pass
+    return None
 
 
 def _behind_panel(desktop, monitor, panel, game=None):
@@ -172,7 +201,7 @@ def _inspect(desktop, monitor):
     # behind a foreground game must not erase the unobstructed card row.
     if view.status == "active" and panel and (area := panel.overlap(Rect.of(monitor))):
         x, y = (area.left + area.right) // 2, (area.top + area.bottom) // 2
-        if desktop.at(x, y) == desktop.panel:
+        if desktop.at(x, y) == desktop.panel or desktop.pinned_pass_through():
             view = _behind_panel(desktop, monitor, panel, game=front)
     # The card band may be inside a window even when the bottom strip is not.
     # Keep the restriction in the view so a resize also invalidates a capture.

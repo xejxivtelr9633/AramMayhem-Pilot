@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 
+from backend import MAX_PICKS
 from backend.engine import decisions
 from backend.engine.augment_advisor import ChampionIndex, tier_key
 from backend.engine.execution import Execution
@@ -245,7 +246,7 @@ class BuildEngine:
             str(aid)
             for aid in selected
             if str(aid) in self.db["augments"] and str(aid) not in self.db["excluded_augments"]
-        ][:4]
+        ][:MAX_PICKS]
         owned = self.completed(player)
         current = self.styles.resolve(cid, owned, selected, style)
         path = STYLES.get(current["id"])

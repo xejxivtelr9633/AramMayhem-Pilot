@@ -40,6 +40,25 @@ def test_reference_and_desktop_extension_across_tiers_and_heroes(db):
 
 
 @requires_rust
+@pytest.mark.parametrize("extra", [["1048"], ["1105", "3081"]])
+def test_late_equipped_slots_affect_rust_and_python_equally(db, extra):
+    reference = BuildEngine(db, use_rust=False)
+    native = BuildEngine(db, use_rust=True)
+    live = match({"champion": "Jinx", "enemies": []})
+    selected = ["1195", "1080", "1058", "1243", *extra]
+    args = (live, selected, "high", "auto")
+    result = compute(native, OfferAdvisor(native), *args)
+    assert result == compute(reference, OfferAdvisor(reference), *args)
+    assert result[1][extra[-1]]["selected"]
+    first = result[0]["slots"][0]
+    if len(extra) == 2:
+        assert "命运之武器" in first["reason"]
+    else:
+        assert first["id"] == "3031"
+    assert native.backend == "rust"
+
+
+@requires_rust
 def test_real_native_contract():
     import unittest
 

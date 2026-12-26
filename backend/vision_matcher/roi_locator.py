@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import json
 import math
@@ -9,6 +10,7 @@ import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from backend import BASE_PICKS, MAX_PICKS
 from backend.paths import CONFIG
 
 PROFILE = CONFIG / "roi_profile.json"
@@ -47,12 +49,12 @@ class ROIProfile:
         ):
             raise ValueError("请检查图标中心、显示器编号和尺寸")
         if self.hud_centers is not None and (
-            len(self.hud_centers) != 4
+            len(self.hud_centers) not in (BASE_PICKS, MAX_PICKS)
             or any(len(xy) != 2 for xy in self.hud_centers)
             or self.hud_size is None
             or not 8 <= self.hud_size <= self.reference_height / 4
         ):
-            raise ValueError("请检查四个已选图标的位置与尺寸")
+            raise ValueError("请检查四格或六格已选图标的位置与尺寸")
 
     @classmethod
     def load(cls, path: Path = PROFILE):
@@ -85,14 +87,24 @@ class ROIProfile:
         )
 
     def with_calibration(self, width, height, points, *, hud=False):
-        count = 4 if hud else 3
-        if len(points) != count + 1 or not all(
+        counts = (BASE_PICKS, MAX_PICKS) if hud else (3,)
+        if len(points) - 1 not in counts or not all(
             0 <= x < width and 0 <= y < height for x, y in points
         ):
             raise ValueError("请在完整游戏截图上依次标记图标")
         marks = points[:-1]
         if not hud and not marks[0][0] < marks[1][0] < marks[2][0]:
             raise ValueError("请按从左到右的顺序标记三个选项")
+        if (
+            hud
+            and len(marks) == MAX_PICKS
+            and not (
+                marks[0][0] < marks[1][0] < marks[2][0]
+                and marks[3][0] < marks[4][0] < marks[5][0]
+                and max(y for _, y in marks[:3]) < min(y for _, y in marks[3:])
+            )
+        ):
+            raise ValueError("请先上排再下排，每排从左到右标记三个已选槽位")
         center = marks[0 if hud else 1]
         size = (points[-1][0] - center[0]) * 2
         if not 8 <= size <= height * (0.13 if hud else 0.34):
@@ -122,7 +134,22 @@ class ROIProfile:
     def equipped_regions(self, width: int, height: int, left=0, top=0) -> list[dict]:
         if self.hud_centers is None:
             return []
-        return self._regions(self.hud_centers, self.hud_size, width, height, left, top)
+        marks, size = self.hud_centers, self.hud_size
+        boxes = self._regions(marks, size, width, height, left, top)
+        if len(marks) == BASE_PICKS:
+            # Old profiles recorded only the three top sockets and bottom left.
+            # Extend a regular grid in memory, never rewrite a custom 2x2 profile.
+            (ax, ay), (bx, by), (cx, cy), (dx, dy) = marks
+            if max(
+                abs(ay - by), abs(ay - cy), abs(ax - dx), abs((bx - ax) - (cx - bx))
+            ) <= size * 0.2 and all(
+                0.8 * size <= step <= 1.6 * size for step in (bx - ax, cx - bx, dy - ay)
+            ):
+                extra = [[x + dx - ax, dy] for x in (bx, cx)]
+                # Keep all original boxes if the projection falls off the display.
+                with contextlib.suppress(ValueError):
+                    boxes.extend(self._regions(extra, size, width, height, left, top))
+        return boxes
 
     def _regions(self, centers, size, width, height, left, top) -> list[dict]:
         scale = height / self.reference_height

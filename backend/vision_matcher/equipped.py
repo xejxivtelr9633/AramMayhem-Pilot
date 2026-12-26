@@ -7,6 +7,7 @@ import math
 import cv2
 import numpy as np
 
+from backend import BASE_PICKS, CHAOS_AUGMENT, MAX_PICKS
 from backend.vision_matcher.equipped_grid import TrayMatcher, find_tray
 from backend.vision_matcher.icon_indexer import IconIndex, gradient
 from backend.vision_matcher.template_matcher import Hit, TemplateMatcher, ncc
@@ -55,6 +56,7 @@ class EquippedReader:
         self.absent = 0
         self.streak = {}
         self.emitted = set()
+        self.positions = {}
         self.cached = {}
         self.track = None
         self.recheck_at = 0
@@ -115,21 +117,58 @@ class EquippedReader:
                 return key
         return None
 
-    def _stable(self, readings, taken, calibrated):
+    def _anchored(self, readings, slots):
+        """Chaos can grant two new icons, neither of which was an offered card."""
+        taken = set(slots) - {None}
+        start = len(taken)
+        pair = readings[start : start + 2]
+        if self.options and len(pair) == 2 and all(hit for _, hit in pair) and all(slots[:start]):
+            # Never reinterpret two new icons as a single ordinary choice.
+            # The clipped sixth icon can resemble a *different* offered card.
+            if (
+                (CHAOS_AUGMENT,) in self.options
+                and self.complete_hud
+                and len(readings) <= MAX_PICKS
+                and not any(hit for _, hit in readings[start + 2 :])
+                and all(
+                    hit and key in hit.candidates
+                    for (_, hit), key in zip(readings[:start], slots[:start], strict=True)
+                )
+                and all(
+                    hit
+                    and hit.score >= 0.94
+                    and not hit.uncertain
+                    and len(hit.candidates) == 1
+                    and not self.identical.get(hit.id)
+                    and hit.id not in taken | self.emitted | {CHAOS_AUGMENT}
+                    for _, hit in pair
+                )
+                and pair[0][1].id != pair[1][1].id
+            ):
+                return self._stable(pair, taken, True, bonus=True)
+            self.streak.clear()
+            return []
+        return self._stable(readings, taken, True)
+
+    def _stable(self, readings, taken, calibrated, *, bonus=False):
         next_streak = {}
         for pos, hit in readings:
-            aid = self._resolve(hit, taken | self.emitted, calibrated)
+            aid = hit.id if bonus else self._resolve(hit, taken | self.emitted, calibrated)
             if aid:
-                key = (pos, aid)
+                key = (pos, aid, bonus)
                 next_streak[key] = self.streak.get(key, 0) + 1
         self.streak = next_streak
-        needed = 2 if self.options else 3
-        if self.options and len(next_streak) != 1:
+        needed = 2 if self.options and not bonus else 3
+        if self.options and not bonus and len(next_streak) != 1:
             return []
-        picked = [aid for (_, aid), n in next_streak.items() if n >= needed]
-        if len(set(picked)) != len(picked):
+        confirmed = [(pos, aid) for (pos, aid, _), n in next_streak.items() if n >= needed]
+        picked = [aid for _, aid in confirmed]
+        if len(set(picked)) != len(picked) or (bonus and len(picked) != 2):
             return []
         if picked:
+            # Preserve holes when only a later socket is legible. A wide-area
+            # match without a tray has pixel coordinates, not a slot number.
+            self.positions = dict(confirmed) if calibrated else {}
             self.emitted.update(picked)
             self.options = ()
             self.streak.clear()
@@ -153,7 +192,7 @@ class EquippedReader:
         if not hit or not self.options or any(len(group) != 1 for group in self.options):
             return hit
         options = {group[0] for group in self.options}
-        previous = set(taken) | self.emitted
+        previous = (set(taken) - {None}) | self.emitted
         allowed = options | previous
         competing = allowed.intersection(hit.candidates)
         if len(competing) < 2 or not competing.intersection(options):
@@ -224,7 +263,7 @@ class EquippedReader:
                 hit = self.matcher.match_slot(gray)
                 if not hit or hit.score < 0.81:
                     hit = self._small_icon(gray, round(gray.shape[0] / 1.3)) or hit
-                if pos == 2:
+                if pos in self.tray.masks:
                     height, width = gray.shape
                     clear = self.tray.read(gray, width / 2, height / 2, round(height / 1.3), pos)
                     if clear and clear.score >= 0.94:
@@ -232,7 +271,7 @@ class EquippedReader:
                 self.cached[pos] = (gray.copy(), hit)
             hit = self._check_shared_art(gray, round(gray.shape[0] / 1.3), hit, taken)
             readings.append((pos, hit))
-        return self._stable(readings, set(taken), True)
+        return self._anchored(readings, taken)
 
     def _coarse_candidates(self, gray):
         # Multi-scale shortlist in a bounded 96-pixel-high strip. Confirm against
@@ -289,26 +328,37 @@ class EquippedReader:
         owned = set(taken)
         if self.options:
             readings = [
-                (("tray", pos), self.tray.read(gray, *tray.slot(pos), pos)) for pos in range(4)
+                (pos, self.tray.read(gray, *tray.slot(pos), pos)) for pos in range(MAX_PICKS)
             ]
-            return self._stable(readings, owned, True)
+            return self._anchored(readings, taken)
 
         # Without the preceding offer, never search arbitrary HUD pixels or
         # guess a missing earlier slot. Match every recorded icon in order.
-        for pos, key in enumerate(taken):
-            previous = self.tray.read(gray, *tray.slot(pos), pos)
-            if not previous or key not in previous.candidates:
+        readings = []
+        for pos in range(MAX_PICKS):
+            key = taken[pos] if pos < len(taken) else None
+            hit = self.tray.read(gray, *tray.slot(pos), pos)
+            if key:
+                if hit and key in hit.candidates:
+                    continue
                 self.streak.clear()
                 return []
-        pos = len(taken)
-        hit = self.tray.read(gray, *tray.slot(pos), pos)
-        if not hit or hit.score < 0.94 or len(hit.candidates) != 1:
-            self.streak.clear()
-            return []
-        return self._stable([(("tray", pos), hit)], owned, True)
+            if (
+                not hit
+                or hit.score < 0.94
+                or len(hit.candidates) != 1
+                or self.identical.get(hit.id)
+            ):
+                if pos >= BASE_PICKS:
+                    # The other bonus may still be uniquely identifiable in its
+                    # own socket. Do not shift it into the unreadable position.
+                    continue
+                break
+            readings.append((pos, hit))
+        return self._stable(readings, owned, True)
 
     def scan(self, image, taken):
-        if self.absent < 2 or len(taken) >= 4:
+        if self.absent < 2 or sum(bool(k) for k in taken) >= MAX_PICKS:
             return []
         gray = mono(image)
         if tray := find_tray(gray):

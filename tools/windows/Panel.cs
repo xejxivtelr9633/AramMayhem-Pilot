@@ -15,7 +15,7 @@ namespace AramMayhem
     internal static class PanelView
     {
         // Compact mode is temporary and independent of the user's TopMost setting.
-        // Keep the native title bar so the window can be repositioned normally.
+        // The title bar is draggable only with mouse pass-through switched off.
         private sealed class CompactWindow
         {
             private readonly PanelMode mode = new PanelMode();
@@ -65,6 +65,16 @@ namespace AramMayhem
                 if (reply == null) return;
                 if (compact && host.LayoutSettings.Percent != before) Arrange(host, false);
                 browser.PostWebMessageAsString(reply);
+                if (reply.StartsWith("mini-pass-", StringComparison.Ordinal))
+                    SyncMouse(host, browser);
+            }
+
+            internal void SyncMouse(MainWindow host, CoreWebView2 browser)
+            {
+                bool enabled = compact && host.LayoutSettings.PassMouse;
+                bool ok = host.SetMousePass(enabled);
+                browser.PostWebMessageAsString(!ok ? "mouse-pass-unavailable" :
+                    enabled ? "mouse-pass-active" : "mouse-pass-idle");
             }
 
             internal void Set(MainWindow host, CoreWebView2 browser, string command)
@@ -90,6 +100,7 @@ namespace AramMayhem
                     }
                     else
                     {
+                        host.SetMousePass(false);
                         if (host.WindowState != FormWindowState.Normal) host.WindowState = FormWindowState.Normal;
                         view.ZoomFactor = zoom;
                         host.MaximizeBox = maximize;
@@ -104,7 +115,10 @@ namespace AramMayhem
                     compact = mode.Compact;
                 }
                 if (command == "mini-status" || mode.Message != previous)
+                {
+                    SyncMouse(host, browser);
                     browser.PostWebMessageAsString(mode.Message);
+                }
             }
         }
 
@@ -185,6 +199,11 @@ namespace AramMayhem
                     demo ? "demo.pinned" : "window.pinned");
                 host.TopMost = File.Exists(marker);
                 var compact = new CompactWindow(view);
+                host.ExpandRequested += delegate
+                {
+                    if (!token.IsCancellationRequested && !view.IsDisposed)
+                        compact.Set(host, browser, "mini-off");
+                };
                 var opacity = new WindowOpacity(RuntimeFiles.Profile, demo);
                 DesktopUpdate update = null;
                 if (!demo && !Program.SelfTest && RuntimeFiles.Bundled)
@@ -218,7 +237,12 @@ namespace AramMayhem
                             break;
                         default:
                             string reply = opacity.Handle(args.WebMessageAsJson,
-                                delegate(double value) { host.Opacity = value; });
+                                delegate(double value)
+                                {
+                                    host.Opacity = value;
+                                    if (!host.LayoutSettings.BeforeCompact.IsEmpty)
+                                        compact.SyncMouse(host, browser);
+                                });
                             if (reply != null) browser.PostWebMessageAsString(reply);
                             else compact.Preference(host, browser, args.WebMessageAsJson);
                             break;

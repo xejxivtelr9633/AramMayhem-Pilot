@@ -115,7 +115,9 @@ function accept(packet) {
     const added = (state.auto_ids || []).filter(id=>!past.auto_ids?.includes(id));
     if (added.length) {
       const names = added.map(id=>byID[id]?.name).filter(Boolean);
-      toast(names.length ? "已自动记录 · "+names.join("、") : "已自动记录海克斯");
+      const fixed = state.selected.findIndex((id,i)=>added.includes(id) && past.selected?.[i]);
+      const label = fixed < 0 ? "已自动记录" : "已校正第 "+(fixed+1)+" 格";
+      toast(names.length ? label+" · "+names.join("、") : label+"海克斯");
     }
   }
   if (past?.sync.running && !state.sync.running && !state.sync.failed) toast(state.sync.message);
@@ -435,7 +437,8 @@ function renderResults(keepScroll = false) {
         ""}</button>`;
   }).join("");
   $("results").scrollTop = scroll;
-  if (q && matches.length === 1 && state.selected.includes(null)) previewCard(matches[0], token);
+  if (q && matches.length === 1 && state.selected.filter(Boolean).length < (state.pick_limit || 6))
+    previewCard(matches[0], token);
 }
 function paintAugments() {
   const route = state.build.slots.map(r=>r.id+Number(r.owned)).join("-");
@@ -445,8 +448,10 @@ function paintAugments() {
   if (renderedKey === key) return;
   renderedKey = key;
   const count = state.selected.filter(Boolean).length;
-  $("picked").textContent = count + " / 4";
-  $("selection-hint").textContent = count ? "点击已选符文移除" : "点击符文锁定";
+  $("picked").textContent = count + " / " + state.selected.length;
+  $("selection-hint").textContent = count === 4 && state.selected.length === 4 ?
+    "可继续添加至 6 个" : count ? "点击已选符文移除" : "点击符文锁定";
+  $("slots").classList.toggle("extended",state.selected.length > 4);
   $("slots").innerHTML = state.selected.map((id,index)=>{
     const c = byID[id];
     return c ? `<button class="slot active ${c.rarity}" data-remove="${c.id}" aria-label="移除${escapeHTML(c.name)}">
@@ -550,7 +555,9 @@ function chooseAction(b) {
   if (d.tier) return action("tier",{tier:d.tier});
   if ("rarity" in d) { rarity = d.rarity; renderResults(); }
   if (d.lock) {
-    if (state.selected.every(Boolean)) { toast("已选满四个，请先移除一个符文"); return; }
+    if (state.selected.filter(Boolean).length >= (state.pick_limit || 6)) {
+      toast("已选满六个，请先移除一个符文"); return;
+    }
     $("search").value = "";
     return action("augments",{id:Number(d.lock)});
   }
@@ -570,6 +577,16 @@ if (window.chrome?.webview?.postMessage) {
   const bridge = window.chrome.webview;
   const mini = $("mini");
   const autoMini = $("auto-mini");
+  const passMouse = $("mini-pass");
+  let passing = false;
+  function syncPass() {
+    const active = compact && passing;
+    document.body.classList.toggle("mouse-pass",active);
+    $("mini-strip").inert = active;
+    if (active) toggleShade(false);
+    lastMini = "";
+  }
+  passMouse.onchange = () => bridge.postMessage(passMouse.checked ? "mini-pass-on" : "mini-pass-off");
   let supported = false, compact = false, lastMini = "", lastRoute = "";
   let autoMiniSupported = false, matchNumber;
   const avoidFour = $("avoid-four");
@@ -734,6 +751,9 @@ if (window.chrome?.webview?.postMessage) {
     if (cache === lastMini) return;
     lastMini = cache;
     const shown = state.offers?.some(group => group.length);
+    const extended = state.selected.length > 4;
+    const count = state.selected.filter(Boolean).length;
+    $("mini-strip").classList.toggle("extra-picks",extended);
     $("mini-strip").classList.toggle("no-offers",!shown);
     $("mini-offers").classList.toggle("four-offers",!!shown && state.offers.length===4);
     $("mini-offers").innerHTML = shown ? state.offers.map((group,i) => {
@@ -762,10 +782,12 @@ if (window.chrome?.webview?.postMessage) {
       </button>`;
     }).join("") :
       `<button type="button" data-check-vision>
-        <b>${issue?.[0] || (!v.enabled?"开启海克斯识别":
+        <b>${issue?.[0] || (extended?"已记录 "+count+" 个海克斯":!v.enabled?"开启海克斯识别":
             v.status==="loading"?"正在载入图标":"等待海克斯选项")}</b>
         <small>${issue?.[1] || (v.status==="panel" && v.auto_record ? "切回游戏后自动核对已选图标" :
-          v.enabled?"检查显示器与图标位置":"点击设置")}</small></button>`;
+          v.enabled && v.auto_record ? "悬停游戏底部海克斯图标可复核" :
+          v.enabled?"检查显示器与图标位置":passing?"展开主窗口后设置":"点击设置")}</small></button>`;
+    $("mini-picks").classList.toggle("extended",extended);
     $("mini-picks").innerHTML = state.selected.map((id,i) => {
       const card = byID[id];
       return card ? `<span title="${escapeHTML(card.name)}">${art("augments",card)}
@@ -779,6 +801,20 @@ if (window.chrome?.webview?.postMessage) {
     if (typeof data !== "string") return;
     if (data.startsWith("upgrade:")) {
       document.dispatchEvent(new CustomEvent("pilot-upgrade",{detail:data.slice(8)}));
+      return;
+    }
+    const passPref = /^mini-pass-(on|off)(-temporary)?$/.exec(data);
+    if (passPref) {
+      $("mini-pass-setting").hidden = false;
+      passMouse.checked = passPref[1] === "on";
+      if (passPref[2]) toast("鼠标穿透已调整，配置目录不可写，仅本次生效");
+      return;
+    }
+    if (["mouse-pass-active","mouse-pass-idle","mouse-pass-unavailable"].includes(data)) {
+      passing = data === "mouse-pass-active";
+      syncPass();
+      if (data === "mouse-pass-unavailable") toast("系统未能切换鼠标穿透，请展开主窗口重试");
+      if (compact) presentSmallWindow();
       return;
     }
     const gamePref = /^auto-mini-(on|off)(-temporary)?$/.exec(data);
@@ -825,6 +861,7 @@ if (window.chrome?.webview?.postMessage) {
       supported = true;
       avoiding = data === "mini-auto";
       compact = data !== "mini-off";
+      syncPass();
       showWindowControls();
       toggleShade(false);
       document.body.classList.toggle("compact",compact);
@@ -854,6 +891,7 @@ if (window.chrome?.webview?.postMessage) {
   bridge.postMessage("mini-status");
   bridge.postMessage("mini-size-status");
   bridge.postMessage("auto-mini-status");
+  bridge.postMessage("mini-pass-status");
   bridge.postMessage("avoid-four-status");
   bridge.postMessage("opacity-status");
 }

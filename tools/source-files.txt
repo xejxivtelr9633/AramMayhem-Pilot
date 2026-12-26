@@ -48,6 +48,7 @@ backend/vision_matcher/card_layout.py
 backend/vision_matcher/card_watcher.py
 backend/vision_matcher/equipped.py
 backend/vision_matcher/equipped_grid.py
+backend/vision_matcher/hover_review.py
 backend/vision_matcher/icon_indexer.py
 backend/vision_matcher/roi_locator.py
 backend/vision_matcher/template_matcher.py
@@ -86,6 +87,7 @@ tests/test_desktop.py
 tests/test_draft.py
 tests/test_equipped_grid.py
 tests/test_four_card_clearance.py
+tests/test_hover_review.py
 tests/test_playstyles.py
 tests/test_preferences.py
 tests/test_prepare_data.py
@@ -113,6 +115,7 @@ tools/windows-requirements.txt
 tools/windows/BuildIcon.cs
 tools/windows/DataSetup.cs
 tools/windows/DesktopUpdate.cs
+tools/windows/MousePass.cs
 tools/windows/Panel.cs
 tools/windows/PilotServer.cs
 tools/windows/Program.cs

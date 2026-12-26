@@ -210,6 +210,37 @@ async def test_compact_scale_only_commits_on_release_and_stays_separate(componen
     assert await page.evaluate("sent.length") == 0
 
 
+async def test_mouse_pass_follows_native_state_including_temporary_mini(component):
+    page = component
+    await page.evaluate("""() => {
+        window.emitMini = data => chrome.webview.listener({data});
+        emitMini('mini-pass-on');
+        Object.assign(state,{phase:'IN_GAME',champion:{name:'卡蜜尔',id:'164'},
+            build:{champion:{id:'164'},slots:[],threat:{ratio_ad:.5}},
+            selected:[null,null,null,null],vision:{enabled:true,auto_record:true,status:'active'}});
+    }""")
+    assert await page.is_checked("#mini-pass")
+    assert await page.is_hidden("#mini-pass-note")
+    await page.set_viewport_size({"width": 300, "height": 230})
+    for mode in ("mini-auto", "mini-on"):
+        await page.evaluate("mode => { emitMini('mouse-pass-active'); emitMini(mode) }", mode)
+        assert await page.is_visible("#mini-pass-note")
+        assert await page.evaluate(
+            "$('mini-strip').inert && document.body.scrollWidth <= innerWidth"
+        )
+        assert not await page.locator("#pin:visible,#mini:visible,#mini-opacity:visible").count()
+        assert "悬停" in await page.inner_text("#mini-offers")
+        await page.evaluate("emitMini('mouse-pass-idle');emitMini('mini-off')")
+        assert await page.is_hidden("#mini-pass-note")
+        assert await page.evaluate("!$('mini-strip').inert")
+    await page.evaluate("emitMini('mini-on');emitMini('mouse-pass-unavailable')")
+    assert await page.is_visible("#mini")
+    assert await page.is_hidden("#mini-pass-note")
+    await page.evaluate("emitMini('mini-off');$('mini-pass').click()")
+    assert await page.evaluate("windowMessages.at(-1)") == "mini-pass-off"
+    assert await page.evaluate("sent.length") == 0
+
+
 async def test_auto_game_entry_once_and_manual_expansion(component):
     page = component
     await page.evaluate("""() => {
@@ -1334,6 +1365,138 @@ async def test_offer_cards_show_scores_and_preserve_left_to_right(component):
            Array.from(document.querySelectorAll('.quick-list')).every(x=>x.scrollWidth<=x.clientWidth+1)""")
         if os.getenv("PILOT_COMPONENT_SHOTS"):
             await page.screenshot(path=ROOT / ".build" / f"four-offers-{w}.png")
+
+
+async def test_hud_calibration_six_or_four_centres_plus_edge(component):
+    page = component
+    await page.evaluate("$('vision-status').onclick()")
+    await page.wait_for_function("!$('vision-fields').disabled")
+    expected = [[600, 930], [640, 930], [680, 930], [600, 970], [640, 970], [680, 970], [616, 930]]
+    await page.evaluate(
+        """async pts => {
+      const input=$('cal-file');
+      input.click=()=>{};
+      document.querySelector('[data-calibrate=hud]').onclick();
+      const sample=document.createElement('canvas');
+      sample.width=1920; sample.height=1080;
+      const blob=await new Promise(resolve=>sample.toBlob(resolve));
+      await input.onchange({target:{files:[blob]}});
+      window.mark=([x,y])=>{
+        const region=$('cal-image').getBoundingClientRect();
+        $('cal-image').onclick({clientX:region.left+region.width*x/1920,
+          clientY:region.top+region.height*y/1080});
+      };
+      pts.slice(0,4).forEach(mark);
+    }""",
+        expected,
+    )
+    assert await page.input_value("#cal-count") == "6"
+    assert "下排从左数第 2 格" in await page.inner_text("#cal-step")
+    await page.evaluate(
+        """edge=>{
+      $('cal-count').value="4"; $('cal-count').onchange(); mark(edge);
+    }""",
+        expected[-1],
+    )
+    assert await page.is_enabled("#cal-use")
+    await page.evaluate(
+        """pts=>{
+      $('cal-count').value="6"; $('cal-count').onchange(); pts.slice(4).forEach(mark);
+    }""",
+        expected,
+    )
+    assert await page.is_enabled("#cal-use")
+    await page.evaluate("$('cal-use').onclick()")
+    await page.wait_for_function("!$('calibration').open")
+    await page.evaluate("$('save-vision').onclick()")
+    await page.wait_for_function("sent.length>0")
+    assert await page.evaluate("sent[0][1].hud.points") == expected
+
+
+async def test_six_equipped_visible_in_main_and_pass_through_mini(component, db, fixture_json):
+    from backend.main import load_settings
+    from backend.paths import DATA
+    from backend.runtime import Runtime, Services
+
+    page = component
+    settings = load_settings()
+    settings.enable_icon_matcher = settings.enable_auto_record = True
+    services = Services(db, settings)
+    pilot = Runtime(settings, True, services)
+    pilot.receive_live(fixture_json("mock_live_allgamedata.json"))
+    ids = ["1243", "1080", "1195", "1058", "1048", "3081"]
+    pilot.receive_equipped(ids)
+    pilot.receive_cards([["1105"], ["1205"], ["1206"], ["1077"]])
+    snap = pilot.snapshot["state"]
+    cards = {k: db["augments"][k] for k in [*ids, "1105", "1205", "1206", "1077"]}
+    icons = {}
+    for table, keys in (
+        ("augments", cards),
+        ("items", [row["id"] for row in snap["build"]["slots"]]),
+    ):
+        icons[table] = {}
+        for key in keys:
+            path = DATA / services.assets[table][key].lstrip("/")
+            icons[table][key] = (
+                "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
+            )
+    await page.evaluate(
+        """([snap,cards,icons])=>{
+        state=snap; byID=cards; assets=icons;
+        $('sample-cards').hidden=false;
+        paintAugments();
+    }""",
+        [snap, cards, icons],
+    )
+    assert await page.inner_text("#picked") == "6 / 6"
+    assert await page.locator("#slots.extended [data-remove]").count() == 6
+    for w in [340, 440, 850, 1280]:
+        await page.set_viewport_size({"width": w, "height": 760})
+        assert await page.evaluate("""Array.from($('slots').children).every(e=>
+            e.getBoundingClientRect().right<=innerWidth && e.clientWidth>=42)"""), w
+    await page.evaluate("""()=>{
+        document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+        $('mini').onclick();
+        window.chrome.webview.listener({data:'mouse-pass-active'});
+    }""")
+    assert await page.is_visible("#mini-pass-note")
+    assert await page.locator("#mini-picks.extended > span").count() == 6
+    assert await page.locator("#mini-offers .mini-card").count() == 4
+    assert await page.locator("#mini-route li").count() == 6
+    await page.wait_for_function("""() => [...document.querySelectorAll('#mini-picks img')].length===6 &&
+        [...document.querySelectorAll('#mini-picks img')].every(i=>i.naturalWidth)""")
+    for offers in [True, False]:
+        if not offers:
+            await page.evaluate("""()=>{
+                state.offers=[];
+                document.dispatchEvent(new CustomEvent("pilot-state",{detail:state}));
+            }""")
+        for w, h in [
+            (300, 100),
+            (310, 164),
+            (390, 139),
+            (390, 159),
+            (390, 174),
+            (390, 189),
+            (310, 190),
+            (390, 193),
+            (390, 196),
+            (505, 245),
+            (560, 264),
+        ]:
+            await page.set_viewport_size({"width": w, "height": h})
+            assert await page.evaluate("""() => {
+                const images=[...document.querySelectorAll('#mini-picks img,#mini-route img')];
+                return images.length===12 && images.every(i=>{
+                    const r=i.getBoundingClientRect();
+                    return r.width>=12 && r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth;
+                }) && document.documentElement.scrollWidth<=innerWidth;
+            }"""), (offers, w, h)
+            if os.getenv("PILOT_COMPONENT_SHOTS"):
+                await page.screenshot(
+                    path=ROOT / ".build" / f"six-{offers}-{w}-{h}.png", animations="disabled"
+                )
+    await pilot.close()
 
 
 async def test_mini_route_tracks_all_six_items_even_when_next_unchanged(

@@ -41,6 +41,7 @@
           <span data-icon="sync"></span><span id="sync-text">同步数据</span>
         </button>
         <b id="mini-title"></b>
+        <span id="mini-pass-note">鼠标穿透 · 点托盘展开</span>
         <button id="mini" class="button flex items-center justify-center gap-2" type="button"
                 aria-pressed="false" title="将推荐缩到屏幕右上角" hidden>
           <span data-icon="compact"></span><span id="mini-label">小窗</span>
@@ -226,6 +227,10 @@
         <span><b>进游戏自动小窗</b><small>每局开始时切到右上角，显示六件出装。选人和结算用主窗口，局内可随时展开。</small></span>
         <input id="auto-mini" type="checkbox" role="switch">
       </label>
+      <label id="mini-pass-setting" class="setting-switch" hidden>
+        <span><b>小窗鼠标穿透</b><small>点击、拖动和滚轮直接交给下方窗口。点击系统托盘里的助手图标可展开主窗口。关闭后可以拖动小窗和点击推荐。</small></span>
+        <input id="mini-pass" type="checkbox" role="switch">
+      </label>
       <div id="window-mini-size" class="opacity-card" hidden>
         <div>
           <label for="mini-size-range">小窗大小 <output id="mini-size-value">100%</output></label>
@@ -267,12 +272,12 @@
           <input type="checkbox" id="vision-on" role="switch">
         </label>
         <label class="setting-switch">
-          <span><b>Windows 中文识别兜底</b><small>图标相似、模糊或缺失时，仅读取卡名。画面仅在本机内存处理。</small>
+          <span><b>Windows 中文识别兜底</b><small>图标难以区分时，只读取选项卡名或悬停提示的标题。画面仅在本机内存处理。</small>
             <small id="ocr-status" role="status"></small></span>
           <input type="checkbox" id="ocr-on" role="switch" aria-describedby="ocr-status">
         </label>
         <label class="setting-switch">
-          <span><b>自动记录已选海克斯</b><small>切回游戏后核对底部已选栏。错过选卡时会定期复查，连续确认后自动补记。相似图标请手动确认。</small></span>
+          <span><b>自动记录已选海克斯</b><small>支持混沌或场地效果带来的第 5、6 格。游戏在前台时，把鼠标停在底部图标上约一秒可复核该格，保留手动选择。</small></span>
           <input type="checkbox" id="record-on" role="switch">
         </label>
         <label class="monitor-control">游戏显示器编号
@@ -288,7 +293,7 @@
             <button type="button" data-default="cards">恢复默认</button>
           </div>
           <div class="cal-row">
-            <div><b>四个已选图标</b><small id="hud-profile"></small></div>
+            <div><b>底部已选栏</b><small id="hud-profile"></small></div>
             <button type="button" class="button" data-calibrate="hud">选择截图</button>
             <button type="button" data-default="hud">恢复默认</button>
           </div>
@@ -374,6 +379,10 @@
   <dialog class="panel modal" id="calibration" aria-labelledby="cal-title">
     <div class="flex items-center justify-between">
       <h2 id="cal-title">定位图标</h2>
+      <select id="cal-count" class="button" aria-label="已选栏校准格数" hidden>
+        <option value="6">标记六格</option>
+        <option value="4">标记四格</option>
+      </select>
       <button type="button" data-close aria-label="取消校准" data-icon="cross"></button>
     </div>
     <p id="cal-step" role="status"></p>

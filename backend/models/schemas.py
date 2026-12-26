@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
 
+from backend import MAX_PICKS
 from backend.collectors.lcu_client import State
 
 Tier = Literal["all", "casual", "mid", "high", "top"]
@@ -91,7 +92,7 @@ class Calibration(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     width: int = Field(ge=256, le=16384, strict=True)
     height: int = Field(ge=128, le=8640, strict=True)
-    points: list[tuple[float, float]] = Field(min_length=4, max_length=5)
+    points: list[tuple[float, float]] = Field(min_length=4, max_length=MAX_PICKS + 1)
 
 
 class VisionOptions(BaseModel):

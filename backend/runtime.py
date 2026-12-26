@@ -12,7 +12,7 @@ from datetime import datetime
 
 import httpx
 
-from backend import data_sync
+from backend import CHAOS_AUGMENT, MAX_PICKS, data_sync
 from backend.assets import cache_assets, manifest
 from backend.collectors.lcu_client import (
     GameFlow,
@@ -324,6 +324,9 @@ class Runtime:
                             windows_ocr=self.settings.windows_ocr_fallback,
                             on_ocr_status=self.receive_ocr_status,
                             on_four_cards=self.receive_four_cards,
+                            on_hover=self.receive_hover
+                            if self.settings.enable_auto_record
+                            else None,
                         )
                         self.screen.start()
                     except (ImportError, OSError, ValueError, RuntimeError):
@@ -372,9 +375,9 @@ class Runtime:
             self.review = []
             self.manual_offer = False
 
-    def receive_equipped(self, keys):
+    def _can_record(self):
         self._expire_review()
-        if not (
+        return bool(
             self.settings.enable_icon_matcher
             and self.settings.enable_auto_record
             and self.flow.state == State.IN_GAME
@@ -382,21 +385,82 @@ class Runtime:
             and not self.detected
             and not self.manual_offer
             and self.snapshot["state"]["champion"]
+        )
+
+    def receive_hover(self, observation):
+        """Apply a fresh, position-specific observation only to an empty or automatic slot."""
+        pos, key, expected = observation
+        if (
+            not self._can_record()
+            or self.vision_status != "active"
+            or self.four_cards != "none"
+            or tuple(self.selection.slots) != expected
+            or not 0 <= pos < MAX_PICKS
+            or key not in self.svc.advisor.cards
+            or key in self.removed_ids
         ):
             return
+        old = expected[pos] if pos < len(expected) else None
+        if old == key or (old and old not in self.auto_ids):
+            return
+        if key in expected:
+            # Repair a gap after a missed offer without cloning a pick, moving
+            # a manual entry or deleting another occupied slot on a conflict.
+            if old or key not in self.auto_ids:
+                return
+            self.selection.remove(key)
+        self.selection.set_slot(pos, key)
+        if old:
+            self.auto_ids.discard(old)
+        self.auto_ids.add(key)
+        if any(key in group for group in self.review):
+            self.review = []
+        self.recompute()
+        self._record_choices()
+
+    def receive_equipped(self, observations: list[str] | dict[int, str]):
+        if not self._can_record():
+            return
+        # Only calibrated or geometrically anchored reads contain slot indices.
+        located = isinstance(observations, dict)
+        keys = list(observations.values()) if located else observations
         changed = False
         offered = {k for group in self.review for k in group}
         if offered and (len(keys) != 1 or keys[0] not in offered):
-            return
-        for key in keys:
+            # An unambiguous Chaos offer may produce a verified pair of random
+            # rewards. Only an anchored pair in the next two empty slots qualifies.
+            start = len(self.selection.ids)
+            if not (
+                located
+                and [CHAOS_AUGMENT] in self.review
+                and start + 2 <= MAX_PICKS
+                and set(observations) == {start, start + 1}
+                and all(self.selection.slots[:start])
+                and len(set(keys)) == 2
+                and all(
+                    k in self.svc.advisor.cards
+                    and k not in self.selection.ids
+                    and k not in self.removed_ids
+                    and k != CHAOS_AUGMENT
+                    for k in keys
+                )
+            ):
+                return
+        for pos, key in observations.items() if located else enumerate(keys):
             if (
                 key not in self.svc.advisor.cards
                 or key in self.removed_ids
                 or key in self.selection.ids
-                or None not in self.selection.slots
+                or self.selection.full
             ):
                 continue
-            self.selection.lock(key)
+            if located:
+                slots = self.selection.slots
+                if not 0 <= pos < MAX_PICKS or (pos < len(slots) and slots[pos]):
+                    continue
+                self.selection.set_slot(pos, key)
+            else:
+                self.selection.lock(key)
             self.auto_ids.add(key)
             changed = True
         if changed:
@@ -657,6 +721,7 @@ class Runtime:
             "build": None,
             "player": None,
             "selected": list(self.selection.slots),
+            "pick_limit": MAX_PICKS,
             "top": [],
             "style": None,
             "recommendations": [],
@@ -735,7 +800,7 @@ class Runtime:
                 snap["values"] = self.board.values
         if self.screen:
             self.screen.match = self.match_number
-            self.screen.taken = tuple(self.selection.ids)
+            self.screen.slots = tuple(self.selection.slots)
             self.screen.level = (snap["player"] or {}).get("level", 0) if snap["champion"] else 0
         snap["coach"] = self.coach_view(snap["build"])
         self.publish(snap)
@@ -834,7 +899,7 @@ class Runtime:
             or not now["champion"]
             or aid not in self.svc.advisor.cards
             or aid in self.selection.ids
-            or None not in self.selection.slots
+            or self.selection.full
         ):
             return {}
         cid = now["champion"]["id"]
@@ -864,6 +929,7 @@ class Runtime:
             self.removed_ids.add(str(key))
         else:
             self.selection.lock(key)
+            self.auto_ids.discard(str(key))
             self.removed_ids.discard(str(key))
             if self.detected or self.review:
                 self.manual_offer = True

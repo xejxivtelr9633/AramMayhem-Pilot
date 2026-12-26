@@ -70,11 +70,17 @@ def test_locking_holes_capacity_and_exclusions(advisor):
     for aid in advisor.db["excluded_augments"]:
         with pytest.raises(ValueError):
             sel.lock(aid)
-    for i, aid in enumerate(keys[:4]):
+    for i, aid in enumerate(keys[:6]):
         assert sel.lock(aid) == sel.lock(aid) == i
+        assert len(sel.slots) == (4 if i < 4 else 6)
+        assert sel.full == (i == 5)
     with pytest.raises(ValueError):
-        sel.lock(keys[4])
+        sel.lock(keys[6])
     sel.remove(keys[1])
     assert sel.slots[1] is None and sel.slots[2] == keys[2]
-    assert sel.lock(keys[4]) == 1
-    assert len(sel.ids) == len(set(sel.ids)) == 4
+    assert sel.lock(keys[6]) == 1
+    assert len(sel.ids) == len(set(sel.ids)) == 6
+    sel.remove(keys[4])
+    assert Selection(advisor.cards, sel.slots).slots == [*sel.slots[:4], None, keys[5]]
+    sel.remove(keys[5])
+    assert len(sel.slots) == 4 and not sel.full

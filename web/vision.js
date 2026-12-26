@@ -1,7 +1,7 @@
 "use strict";
 (() => {
   const dialog = $("coach-settings"), calibration = $("calibration");
-  const image = $("cal-image"), zoom = $("cal-zoom");
+  const image = $("cal-image"), zoom = $("cal-zoom"), hudCount = $("cal-count");
   const enabled = $("vision-on"), record = $("record-on"), ocr = $("ocr-on");
   let epoch = 0, profile = null, marks = {}, kind, points = [], bitmap = null;
   let busy = false, confirmClear = false;
@@ -167,10 +167,10 @@
   // Screenshots never leave this JavaScript context. Only numeric points go to the service.
   function redraw() {
     if (!bitmap) return;
-    const hud = kind==="hud", count = hud ? 4 : 3;
+    const hud = kind==="hud", count = hud ? Number(hudCount.value) : 3;
     const edge = hud ? "第一个已选图标" : "中间海克斯图标";
     const num = points.length;
-    let step = num<count ? (hud ? "依次点击第 "+(num+1)+" 个已选槽位的图标中心" :
+    let step = num<count ? (hud ? "点"+(num<3?"上":"下")+"排从左数第 "+(num%3+1)+" 格中心，空位也要标记" :
       "从左往右，点击第 "+(num+1)+" 张卡的图标中心") : "点击"+edge+"的右边缘，不含外框";
     let valid = false;
     if (num===count+1) {
@@ -221,8 +221,12 @@
     ctx.fillRect(0,74,148,1);
   };
   image.onpointerleave = () => { zoom.hidden = true; };
+  hudCount.onchange = () => {
+    points = points.slice(0,4);
+    redraw();
+  };
   image.onclick = e => {
-    if (bitmap && points.length<(kind==="hud"?5:4)) { points.push(point(e)); redraw(); }
+    if (bitmap && points.length<(kind==="hud"?Number(hudCount.value)+1:4)) { points.push(point(e)); redraw(); }
   };
   $("cal-undo").onclick = () => {points.pop(); redraw();};
   $("cal-use").onclick = () => {
@@ -272,7 +276,9 @@
       points = [];
       image.width = bitmap.width;
       image.height = bitmap.height;
-      $("cal-title").textContent = kind==="hud" ? "校准四个已选图标" : "校准三个海克斯选项";
+      hudCount.hidden = kind!=="hud";
+      hudCount.value = "6";
+      $("cal-title").textContent = kind==="hud" ? "校准底部已选栏" : "校准三个海克斯选项";
       calibration.showModal();
       redraw();
     } catch { note("无法打开这张截图，请选择完整游戏画面。","error"); }

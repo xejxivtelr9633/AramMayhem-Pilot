@@ -245,14 +245,16 @@ def test_prompt_complete_bounded_and_account_free(engine, live, db):
         assert "狂风之力" not in prompt.valid_items
         assert prompt.next_item in prompt.valid_items
         assert "image_url" not in prompt.text
-    # Extreme full inventories, four locks and four possible choices.
+    # Extreme full inventories, six equipped augments and four possible choices.
     for player in live["allPlayers"][1:]:
         player["items"] = [{"itemID": k} for k in [3036, 3156, 3032, 3107, 3073, 6694]]
     longest = sorted(db["augments"], key=lambda key: -len(db["augments"][key]["description"]))
-    max_prompt = build_prompt(Scene.AUGMENT_TIEBREAK, live, longest[:4], plan, engine, longest[4:8])
+    max_prompt = build_prompt(
+        Scene.AUGMENT_TIEBREAK, live, longest[:6], plan, engine, longest[6:10]
+    )
     print(f"高负载提示词 {len(max_prompt.text)} 字符")
     assert len(max_prompt.text) <= 1200
-    assert all(db["augments"][key]["name"] in max_prompt.text for key in longest[:8])
+    assert all(db["augments"][key]["name"] in max_prompt.text for key in longest[:10])
     assert all(item in max_prompt.text for item in max_prompt.valid_items)
 
 

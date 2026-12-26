@@ -99,6 +99,9 @@ namespace AramMayhem
         internal readonly WindowLayout LayoutSettings = new WindowLayout(RuntimeFiles.Profile, Program.Demo);
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private readonly System.Windows.Forms.Timer activation = new System.Windows.Forms.Timer();
+        private readonly MousePass mousePass = new MousePass();
+        private readonly NotifyIcon restoreIcon = new NotifyIcon();
+        internal event Action ExpandRequested;
         private readonly Panel cover = new Panel();
         private readonly Panel center = new Panel();
         private readonly Label status = new Label();
@@ -118,6 +121,18 @@ namespace AramMayhem
         {
             Text = caption + " · 正在启动";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            restoreIcon.Icon = Icon;
+            restoreIcon.Text = "海克斯大乱斗 · 点击展开主窗口";
+            restoreIcon.MouseClick += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) ShowMain();
+            };
+            Activated += delegate
+            {
+                // A taskbar or Alt+Tab activation is an explicit way back in.
+                if (!stopping && !cover.Visible && mousePass.Active && ExpandRequested != null)
+                    ExpandRequested();
+            };
             BackColor = Color.FromArgb(10, 16, 25);
             ForeColor = Color.White;
             Font = new Font("Microsoft YaHei UI", 10f);
@@ -174,16 +189,28 @@ namespace AramMayhem
             activation.Interval = 200;
             activation.Tick += delegate
             {
-                if (Program.Activate.WaitOne(0))
-                {
-                    if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-                    Show();
-                    BringToFront();
-                    Activate();
-                }
+                if (Program.Activate.WaitOne(0)) ShowMain();
             };
             activation.Start();
             Shown += Start;
+        }
+
+        private void ShowMain()
+        {
+            if (stopping || IsDisposed) return;
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            if (mousePass.Active && ExpandRequested != null) ExpandRequested();
+            Show();
+            BringToFront();
+            Activate();
+        }
+
+        internal bool SetMousePass(bool enabled)
+        {
+            if (stopping || !IsHandleCreated) return false;
+            bool ok = mousePass.Set(Handle, enabled, Opacity);
+            restoreIcon.Visible = mousePass.Active;
+            return ok;
         }
 
         private void CenterCover()
@@ -208,6 +235,7 @@ namespace AramMayhem
         private void Problem(string message, int code)
         {
             if (stopping || IsDisposed) return;
+            SetMousePass(false);
             Program.Result = code;
             Text = caption + " · 启动提示";
             cover.BringToFront();
@@ -267,7 +295,7 @@ namespace AramMayhem
                 token.ThrowIfCancellationRequested();
                 cover.Visible = false;
                 panel.BringToFront();
-                panel.Focus();
+                if (!mousePass.Active) panel.Focus();
                 Text = caption;
                 Program.Result = 0;
                 Program.ConfirmUpdate();
@@ -298,7 +326,7 @@ namespace AramMayhem
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { activation.Dispose(); lifetime.Dispose(); }
+            if (disposing) { restoreIcon.Dispose(); activation.Dispose(); lifetime.Dispose(); }
             base.Dispose(disposing);
         }
     }
