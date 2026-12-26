@@ -106,6 +106,7 @@ def compile_launchers(output: Path, payload: Path | None = None) -> list[Path]:
             SOURCES / "Panel.cs",
             SOURCES / "WindowLayout.cs",
             SOURCES / "MiniExpand.cs",
+            SOURCES / "CardScores.cs",
             SOURCES / "MousePass.cs",
             SOURCES / "WindowOpacity.cs",
             SOURCES / "RuntimeFiles.cs",

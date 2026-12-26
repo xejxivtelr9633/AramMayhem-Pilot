@@ -83,6 +83,7 @@ class Runtime:
         self.listeners: set[asyncio.Queue] = set()
         self.tasks = set()
         self.screen = None
+        self.score_pipe = None
         self.screen_lock = asyncio.Lock()
         self.vision_status = "waiting" if settings.enable_icon_matcher else "off"
         self.four_cards = "none"
@@ -273,6 +274,7 @@ class Runtime:
         profile = await self._read_profile(self.preferences.read_vision)
         return {
             "enabled": self.settings.enable_icon_matcher,
+            "show_card_scores": self.settings.show_card_scores,
             "windows_ocr": self.settings.windows_ocr_fallback,
             "ocr_status": self.ocr_status,
             "auto_record": self.settings.enable_auto_record,
@@ -286,6 +288,7 @@ class Runtime:
             if not self.mock:
                 await asyncio.to_thread(self.preferences.save_vision, options)
             self.settings.enable_icon_matcher = options.enabled
+            self.settings.show_card_scores = options.show_card_scores
             self.settings.windows_ocr_fallback = options.windows_ocr
             self.settings.enable_auto_record = options.enabled and options.auto_record
             self.review = []
@@ -297,6 +300,8 @@ class Runtime:
         from importlib import import_module
 
         async with self.screen_lock:
+            if self.score_pipe:
+                self.score_pipe.clear()
             if self.screen:
                 await self.screen.close()
                 self.screen = None
@@ -324,6 +329,9 @@ class Runtime:
                             windows_ocr=self.settings.windows_ocr_fallback,
                             on_ocr_status=self.receive_ocr_status,
                             on_four_cards=self.receive_four_cards,
+                            on_score_row=self.receive_score_row
+                            if self.score_pipe and self.settings.show_card_scores
+                            else None,
                             on_hover=self.receive_hover
                             if self.settings.enable_auto_record
                             else None,
@@ -333,6 +341,10 @@ class Runtime:
                         self.screen = None
                         self.vision_status = "unavailable"
             self.recompute()
+
+    def receive_score_row(self, row):
+        if self.score_pipe:
+            self.score_pipe.observe(row, self.snapshot.get("state", {}))
 
     def receive_vision_status(self, status):
         self.vision_status = status
@@ -513,6 +525,8 @@ class Runtime:
         await asyncio.gather(*jobs, return_exceptions=True)
         if self.screen:
             await self.screen.close()
+        if self.score_pipe:
+            await self.score_pipe.close()
         if self.history_jobs:
             await asyncio.gather(*list(self.history_jobs), return_exceptions=True)
         if self.coach:
@@ -735,6 +749,7 @@ class Runtime:
                 "four_cards": self.four_cards,
                 "ocr_status": self.ocr_status,
                 "enabled": self.settings.enable_icon_matcher,
+                "show_card_scores": self.settings.show_card_scores,
                 "auto_record": self.settings.enable_auto_record,
                 "record_warning": self.record_warning,
             },
@@ -803,6 +818,8 @@ class Runtime:
             self.screen.slots = tuple(self.selection.slots)
             self.screen.level = (snap["player"] or {}).get("level", 0) if snap["champion"] else 0
         snap["coach"] = self.coach_view(snap["build"])
+        if self.score_pipe:
+            self.score_pipe.refresh(snap)
         self.publish(snap)
         if self.coach and snap["build"] and snap["champion"]:
             try:

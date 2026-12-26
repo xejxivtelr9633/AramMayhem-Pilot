@@ -51,6 +51,7 @@ backend/vision_matcher/equipped_grid.py
 backend/vision_matcher/hover_review.py
 backend/vision_matcher/icon_indexer.py
 backend/vision_matcher/roi_locator.py
+backend/vision_matcher/score_overlay.py
 backend/vision_matcher/template_matcher.py
 backend/vision_matcher/window_guard.py
 backend/vision_matcher/windows_titles.py
@@ -93,6 +94,7 @@ tests/test_preferences.py
 tests/test_prepare_data.py
 tests/test_release.py
 tests/test_rust_engine.py
+tests/test_score_overlay.py
 tests/test_sync_network.py
 tests/test_sync_progress.py
 tests/test_updates.py
@@ -101,6 +103,7 @@ tests/test_vision_matcher.py
 tests/test_window_guard.py
 tests/test_window_layout.py
 tests/test_window_opacity.py
+tests/windows/CardScoresTest.cs
 tests/windows/MiniExpandTest.cs
 tools/__init__.py
 tools/benchmark_engine.py
@@ -114,6 +117,7 @@ tools/source-files.txt
 tools/verify_release.py
 tools/windows-requirements.txt
 tools/windows/BuildIcon.cs
+tools/windows/CardScores.cs
 tools/windows/DataSetup.cs
 tools/windows/DesktopUpdate.cs
 tools/windows/MiniExpand.cs

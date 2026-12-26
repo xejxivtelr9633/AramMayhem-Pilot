@@ -97,6 +97,7 @@ internal static class MiniExpandTest
             }
             Require(actions == 0, "unexpected expansion without input");
         }
+        CardScoresTest.Check();
         Application.ExitThread();
     }
 

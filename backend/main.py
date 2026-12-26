@@ -79,11 +79,19 @@ def local_origin(headers) -> bool:
 
 
 def create_app(
-    mock: bool = False, settings: Settings | None = None, runtime: Runtime | None = None
+    mock: bool = False,
+    settings: Settings | None = None,
+    runtime: Runtime | None = None,
+    *,
+    desktop: bool = False,
 ):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         pilot = runtime or Runtime(settings or load_settings(), mock)
+        if desktop and not mock:
+            from backend.vision_matcher.score_overlay import ScorePipe
+
+            pilot.score_pipe = ScorePipe()
         app.state.pilot = pilot
         loop = asyncio.get_running_loop()
         previous = loop.get_exception_handler()
@@ -443,7 +451,7 @@ def main():
         server_type = DesktopServer if args.desktop else uvicorn.Server
         server = server_type(
             uvicorn.Config(
-                create_app(args.mock, settings),
+                create_app(args.mock, settings, desktop=args.desktop),
                 host=settings.host,
                 port=port,
                 access_log=False,
