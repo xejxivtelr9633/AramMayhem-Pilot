@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
+from backend import BASE_PICKS, MAX_PICKS
 from backend.data_sync import RARITIES
 
 
@@ -52,14 +53,28 @@ class Selection:
 
     def __init__(self, cards: dict, previous=()):
         self.cards = cards
-        self.slots: list[str | None] = [None] * 4
+        self.slots: list[str | None] = [None] * BASE_PICKS
         for index, key in enumerate(previous):
-            if index < 4 and key in cards and key not in self.slots:
-                self.slots[index] = key
+            if index < MAX_PICKS and key in cards and key not in self.slots:
+                self.set_slot(index, key)
 
     @property
     def ids(self) -> list[str]:
         return [aid for aid in self.slots if aid is not None]
+
+    @property
+    def full(self) -> bool:
+        return len(self.slots) == MAX_PICKS and None not in self.slots
+
+    def set_slot(self, position: int, aid: str) -> None:
+        """Place a confirmed pick at its HUD position without closing earlier gaps."""
+        if not 0 <= position < MAX_PICKS or aid not in self.cards:
+            raise ValueError("无效的强化符文或槽位")
+        if aid in self.slots and self.slots.index(aid) != position:
+            raise ValueError("该强化符文已经锁定")
+        if position >= len(self.slots):
+            self.slots.extend([None] * (MAX_PICKS - len(self.slots)))
+        self.slots[position] = aid
 
     def lock(self, aid: str | int) -> int:
         aid = str(aid)
@@ -67,16 +82,18 @@ class Selection:
             raise ValueError("该强化符文不在当前模式中")
         if aid in self.slots:
             return self.slots.index(aid)
-        if None not in self.slots:
-            raise ValueError("已锁定四个强化符文，请先移除一个")
-        position = self.slots.index(None)
-        self.slots[position] = aid
+        if self.full:
+            raise ValueError("已锁定六个强化符文，请先移除一个")
+        position = self.slots.index(None) if None in self.slots else len(self.slots)
+        self.set_slot(position, aid)
         return position
 
     def remove(self, aid: str | int) -> None:
         key = str(aid)
         if key in self.slots:
             self.slots[self.slots.index(key)] = None
+            if not any(self.slots[BASE_PICKS:]):
+                del self.slots[BASE_PICKS:]
 
 
 class AugmentAdvisor:

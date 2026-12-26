@@ -10,9 +10,8 @@ import numpy as np
 
 from .template_matcher import Hit, normalized
 
-# Relative to the inner tray, the top row contains three square textures. The
-# fourth augment wraps to the lower left. The portrait overlaps the top right.
-_CENTRES = ((33, 32), (87, 32), (141, 32), (33, 88))
+# Relative to the inner tray. Additional picks fill the bottom row left to right.
+_CENTRES = tuple((x, y) for y in (32, 88) for x in (33, 87, 141))
 _SIZE = 32
 
 
@@ -77,16 +76,23 @@ class TrayMatcher:
     def __init__(self, sources):
         self.ids = tuple(sources)
         y, x = (np.indices((_SIZE, _SIZE)) + 0.5) / _SIZE
-        # Ignore the portrait's circular gold rim and the adjoining level badge
-        # in slot 3 only. Compare all templates with exactly the same mask.
-        self.clear = ((x - 1.98) ** 2 + (y - 0.93) ** 2 > 1.18**2) & ((y < 0.85) | (x < 0.45))
+        # The portrait rim and level badge cross both right-hand sockets.
+        # The lower one is obscured near its top right instead of bottom right.
+        self.masks = {
+            2: ((x - 1.98) ** 2 + (y - 0.93) ** 2 > 1.18**2) & ((y < 0.85) | (x < 0.45)),
+            5: x < 0.47 + 0.22 * y + 0.32 * y**2,
+        }
         tiles = np.stack([_resize(tile) for tile in sources.values()])
-        self.bank = (self._vectors(tiles, False), self._vectors(tiles, True))
+        self.tiles = tiles
+        self.xy = x, y
+        self.bank = {pos: self._vectors(tiles, pos) for pos in (None, *self.masks)}
 
-    def _vectors(self, tiles, clipped):
-        return normalized(tiles[:, self.clear] if clipped else tiles.reshape(len(tiles), -1))
+    def _vectors(self, tiles, pos):
+        return normalized(
+            tiles[:, self.masks[pos]] if pos is not None else tiles.reshape(len(tiles), -1)
+        )
 
-    def read(self, gray, cx, cy, size, pos):
+    def read(self, gray, cx, cy, size, pos, *, refine=False, cursor=None):
         if size < 13:
             return None
         height, width = gray.shape
@@ -97,16 +103,40 @@ class TrayMatcher:
                 x, y = left + dx, top + dy
                 if 0 <= x <= width - side and 0 <= y <= height - side:
                     tiles.append(_resize(gray[y : y + side, x : x + side]))
+            if refine and size <= 36:
+                # A scaled HUD can put the icon half a pixel off either axis.
+                # Reserve the extra samples for the single hovered socket.
+                for dx, dy in product((-1, -0.5, 0, 0.5, 1), repeat=2):
+                    x, y = cx - side / 2 + dx, cy - side / 2 + dy
+                    if x == int(x) and y == int(y):
+                        continue
+                    if 0 <= x <= width - side and 0 <= y <= height - side:
+                        center = (cx + dx - 0.5, cy + dy - 0.5)
+                        tiles.append(_resize(cv2.getRectSubPix(gray, (side, side), center)))
         if not tiles:
             return None
-        clipped = pos == 2
-        views = self._vectors(np.stack(tiles), clipped)
+        clipped = pos if pos in self.masks else None
+        tiles = np.stack(tiles)
+        views = self._vectors(tiles, clipped)
         scores = cv2.gemm(self.bank[clipped], views, 1, None, 0, flags=cv2.GEMM_2_T).max(axis=1)
+        partial = False
+        if cursor is not None and scores.max() < 0.87:
+            # A software cursor may be drawn into the game texture. Ignore the
+            # area below/right of the hotspot, never authorize this crop alone.
+            x, y = self.xy
+            clear = (x < 0.39 + (cursor[0] - cx) / size) | (y < 0.39 + (cursor[1] - cy) / size)
+            if clipped is not None:
+                clear &= self.masks[clipped]
+            if clear.mean() < 0.4:
+                return None
+            bank = normalized(self.tiles[:, clear])
+            views = normalized(tiles[:, clear])
+            scores = cv2.gemm(bank, views, 1, None, 0, flags=cv2.GEMM_2_T).max(axis=1)
+            partial = True
         first = int(scores.argmax())
         peak = float(scores[first])
         if peak < 0.87:
             return None
-        # Retain near-ties across *all* rarities. Only an observed offer may
-        # disambiguate them. A matching silhouette alone cannot select a card.
+        # Retain near-ties across all rarities for offer or title verification.
         keys = tuple(self.ids[i] for i in np.flatnonzero(scores >= peak - 0.025))
-        return Hit(self.ids[first], min(1.0, peak), keys, "")
+        return Hit(self.ids[first], min(1.0, peak), keys, "", uncertain=partial)

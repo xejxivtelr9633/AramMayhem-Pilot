@@ -30,7 +30,8 @@ def scene(db, cards=(*TAKEN, SHIELD)):
     frame = rng.integers(70, 155, (317, 1280, 3), dtype=np.uint8)
     frame[192:316, 745:924] = (54, 116, 155)
     frame[194:314, 747:922] = (19, 18, 9)
-    for key, (x, y) in zip(cards, [(756, 202), (810, 202), (864, 202), (756, 258)], strict=False):
+    positions = [(756, 202), (810, 202), (864, 202), (756, 258), (810, 258), (864, 258)]
+    for key, (x, y) in zip(cards, positions, strict=False):
         if key:
             frame[y : y + 48, x : x + 48] = native(db, key, 48, 48, 48, 0, 0)
     cv2.circle(frame, (960, 248), 55, (50, 32, 29), -1)
@@ -109,6 +110,92 @@ def test_tray_fourth_slot_wrap_and_manual_socket(db, icons):
     cropped = [image[195:257, x - 31 : x + 31] for x in (780, 834, 888)]
     assert not reader.read_slots(cropped, TAKEN)
     assert reader.read_slots(cropped, TAKEN) == [SHIELD]
+
+
+@pytest.mark.parametrize("height", [720, 900, 1080, 1440, 2160])
+def test_two_bonus_picks_without_offer_and_recovery_with_one_gap(db, icons, height):
+    first = (*TAKEN, SHIELD, "1048")
+    rewards = ("1195", "1058")
+    image = cv2.resize(
+        scene(db, (*first, *rewards)),
+        None,
+        fx=height / 1440,
+        fy=height / 1440,
+        interpolation=cv2.INTER_AREA,
+    )
+    reader = EquippedReader(icons)
+    late(reader)
+    for _ in range(2):
+        assert not reader.scan(image, first)
+    assert reader.scan(image, first) == list(rewards)
+    assert reader.positions == {4: "1195", 5: "1058"}
+    reader.reset()
+    late(reader)
+    for _ in range(3):
+        result = reader.scan(image, (*first, None, "1058"))
+    assert result == ["1195"] and reader.positions == {4: "1195"}
+    assert not reader.scan(image, (*first, *rewards))
+
+
+def test_fifth_and_sixth_after_offer_including_ambiguous_prior_and_empty_portrait(db, icons):
+    first = (*TAKEN, SHIELD, "1048")
+    reader = EquippedReader(icons)
+    for count, reward in enumerate(("1195", "1058"), 4):
+        arm(reader)
+        blank = scene(db, first)
+        for _ in range(4):
+            assert not reader.scan(blank, first)
+        image = scene(db, (*first, reward))
+        assert not reader.scan(image, first)
+        assert reader.scan(image, first) == [reward]
+        assert reader.positions == {count: reward}
+        first = (*first, reward)
+    reader.reset()
+    late(reader)
+    identical = scene(db, (*first[:4], "1243"))
+    for _ in range(4):
+        assert not reader.scan(identical, first[:4])
+    sixth = scene(db, (*first[:4], "1243", "1058"))
+    for _ in range(3):
+        recovered = reader.scan(sixth, first[:4])
+    assert recovered == ["1058"] and reader.positions == {5: "1058"}
+
+
+@pytest.mark.parametrize("calibrated", [True, False])
+def test_chaos_rewards_need_two_stable_anchored_icons_even_during_offer_review(
+    db, icons, calibrated
+):
+    first = (*TAKEN, SHIELD, "1048")
+    cards = (*first, "1195", "1058")
+    reader = EquippedReader(icons)
+
+    def observe(keys):
+        image = scene(db, keys)
+        if calibrated:
+            slots = [
+                image[y - 31 : y + 31, x - 31 : x + 31] for y in (226, 282) for x in (780, 834, 888)
+            ]
+            return reader.read_slots(slots, first)
+        return reader.scan(image, first)
+
+    for groups in ([["1243", "1237"], ["1105"], ["3081"]], [["1105"], ["3081"], ["1116"]]):
+        arm(reader, groups)
+        for _ in range(4):
+            assert not observe(cards)
+    arm(reader, [["1243"], ["1105"], ["3081"]])
+    for layout in (
+        cards[:5],
+        (*cards[:5], "1195"),
+        (*cards[:5], "1205"),
+        (*first[::-1], *cards[4:]),
+    ):
+        for _ in range(4):
+            assert not observe(layout)
+    assert not observe(cards)
+    assert not observe(cards)
+    assert observe(cards) == ["1195", "1058"]
+    assert reader.positions == {4: "1195", 5: "1058"}
+    assert not reader.options
 
 
 def test_without_offer_only_check_small_strip_in_foreground_and_back_off(db, icons, monkeypatch):

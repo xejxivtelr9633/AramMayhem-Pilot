@@ -210,7 +210,9 @@ async def test_auto_rebuild_persist_retract_and_clear(pilot, fixture_json):
     assert not pilot.selection.ids and await pilot.read_history() == []
     pilot.change_card(1048)
     pilot.receive_equipped(["1048", "3081", "1195", "1058", "1105", "not-a-card"])
-    assert len(pilot.selection.ids) == 4 and "1105" not in pilot.selection.ids
+    assert pilot.selection.ids == ["1048", "3081", "1195", "1058", "1105"]
+    pilot.receive_equipped(["1080", "1205"])
+    assert pilot.selection.full and pilot.selection.ids[-1] == "1080"
     assert len(await pilot.read_history()) == 1
     pilot.receive_lcu(LCUSample("EndOfGame"))
     pilot.receive_live(None)
@@ -221,6 +223,126 @@ async def test_auto_rebuild_persist_retract_and_clear(pilot, fixture_json):
     pilot.receive_equipped(["1048"])
     assert len(await pilot.read_history()) == 2
     assert await pilot.read_history(True) == [] and not pilot.history.path.exists()
+    await pilot.close()
+
+
+async def test_extra_picks_keep_positions_preview_order_and_six_name_history(pilot, db):
+    pilot.receive_vision_status("active")
+    first = ["1195", "1205", "1080", "1058"]
+    pilot.receive_equipped(first)
+    assert pilot.preview(1048)["next_item"]["id"] == "3031"
+    pilot.receive_equipped({2: "3081", 5: "1048"})
+    state = pilot.snapshot["state"]
+    assert state["selected"] == [*first, None, "1048"]
+    assert state["pick_limit"] == 6 and state["build"]["next_item"]["id"] == "3031"
+    assert "1048" not in state["values"]
+    assert pilot.preview(1105)
+    pilot.receive_equipped({4: "1105"})
+    assert not pilot.preview(3081)
+    full = tuple(pilot.selection.slots)
+    pilot.receive_hover((5, "3081", full))
+    expected = [*first, "1105", "3081"]
+    assert pilot.selection.slots == expected
+    assert "命运之武器" in pilot.snapshot["state"]["build"]["slots"][0]["reason"]
+    assert (await pilot.read_history())[0]["cards"] == [db["augments"][k]["name"] for k in expected]
+    with pytest.raises(ValueError, match="六个"):
+        pilot.change_card(1048)
+    pilot.change_card(1105, True)
+    pilot.change_card(3081, True)
+    assert pilot.selection.slots == first
+    pilot.receive_hover((5, "1048", tuple(first)))
+    assert pilot.selection.slots == [*first, None, "1048"]
+    pilot.change_card(1243)
+    assert pilot.selection.slots == [*first, "1243", "1048"]
+    pilot.receive_hover((4, "1105", tuple(pilot.selection.slots)))
+    assert pilot.selection.slots[4] == "1243"
+    await pilot.close()
+
+
+async def test_hover_fixes_one_of_four_rebuilds_and_updates_same_history(pilot):
+    pilot.receive_vision_status("active")
+    pilot.receive_equipped(["1195", "1205", "1080", "1058"])
+    before = tuple(pilot.selection.slots)
+    record = (0, "1048", before)
+    pilot.receive_hover(record)
+    state = pilot.snapshot["state"]
+    assert state["selected"] == ["1048", "1205", "1080", "1058"]
+    assert set(state["auto_ids"]) == set(state["selected"])
+    assert state["build"]["next_item"]["id"] == "3031"
+    revision = pilot.revision
+    pilot.receive_hover(record)
+    pilot.receive_hover((1, "1048", tuple(pilot.selection.slots)))
+    assert pilot.revision == revision
+    history = await pilot.read_history()
+    assert len(history) == 1 and history[0]["cards"][0] == "珠光护手"
+    await pilot.close()
+
+
+async def test_chaos_or_field_bonuses_do_not_change_four_card_offer_limit(pilot):
+    pilot.receive_equipped(["1195", "1058", "1080", "1243"])
+    choices = [["1048"], ["3081"], ["1105"], ["1205"]]
+    pilot.receive_cards(choices)
+    assert len(pilot.snapshot["state"]["offers"]) == 4
+    pilot.receive_cards([])
+    pilot.receive_equipped({4: "1048", 5: "3081"})
+    assert len(pilot.selection.ids) == 4
+    pilot.receive_equipped({4: "1048"})
+    assert pilot.selection.slots[-2:] == ["1048", None]
+    pilot.receive_equipped({5: "3081"})
+    assert pilot.selection.full
+    await pilot.close()
+
+
+async def test_random_pair_only_after_verified_chaos_offer(pilot):
+    pilot.receive_equipped(["3078", "1206", "1080", "1048"])
+    pilot.receive_cards([["1243"], ["1105"], ["3081"]])
+    pilot.receive_cards([])
+    for invalid in (["1195", "1058"], {4: "1195"}, {3: "1195", 4: "1058"}, {4: "1195", 5: "1195"}):
+        pilot.receive_equipped(invalid)
+        assert len(pilot.selection.ids) == 4
+    pilot.receive_equipped({4: "1195", 5: "1058"})
+    assert pilot.selection.ids[-2:] == ["1195", "1058"] and "1243" not in pilot.auto_ids
+    assert not pilot.snapshot["state"]["reviewing"]
+    assert len((await pilot.read_history())[0]["cards"]) == 6
+    await pilot.close()
+
+
+async def test_hover_respects_opt_out_manual_edits_and_pending_offers(pilot):
+    pilot.change_card(1048)
+    expected = ("1048", None, None, None)
+    observation = (2, "1080", expected)
+    for status in ("waiting", "paused", "panel", "unavailable"):
+        pilot.receive_vision_status(status)
+        pilot.receive_hover(observation)
+    pilot.receive_vision_status("active")
+    pilot.settings.enable_auto_record = False
+    pilot.receive_hover(observation)
+    pilot.settings.enable_auto_record = True
+    pilot.receive_cards(OPTIONS)
+    pilot.receive_hover(observation)
+    pilot.receive_cards([])
+    pilot.receive_hover((0, "1205", expected))
+    pilot.receive_hover((1, "1048", expected))
+    pilot.receive_hover((6, "1080", expected))
+    pilot.receive_hover((1, "unknown", expected))
+    assert tuple(pilot.selection.slots) == expected
+    pilot.receive_hover(observation)
+    assert pilot.selection.slots == ["1048", None, "1080", None]
+    pilot.change_card(1080, True)
+    pilot.receive_hover(observation)
+    assert tuple(pilot.selection.slots) == expected
+    assert not pilot.auto_ids
+    await pilot.close()
+
+
+async def test_hover_repositions_missed_auto_pick_without_duplication(pilot):
+    pilot.receive_vision_status("active")
+    pilot.receive_equipped(["1080"])
+    pilot.receive_hover((2, "1080", tuple(pilot.selection.slots)))
+    assert pilot.selection.slots == [None, None, "1080", None]
+    pilot.change_card(1080)
+    pilot.receive_hover((2, "1195", tuple(pilot.selection.slots)))
+    assert pilot.selection.ids == ["1080"] and not pilot.auto_ids
     await pilot.close()
 
 

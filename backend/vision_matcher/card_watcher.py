@@ -10,8 +10,10 @@ import time
 import cv2
 import numpy as np
 
+from backend import BASE_PICKS, MAX_PICKS
 from backend.vision_matcher.card_layout import locate, offer_band, shard_row
 from backend.vision_matcher.equipped import EquippedReader, lower_hud
+from backend.vision_matcher.hover_review import INTERVAL, HoverReview
 from backend.vision_matcher.icon_indexer import IconIndex, get_index
 from backend.vision_matcher.roi_locator import ROIProfile, enable_dpi_awareness
 from backend.vision_matcher.template_matcher import MIN_SCORE, Hit, TemplateMatcher
@@ -100,7 +102,7 @@ class _Frame:
             return []
         now = time.monotonic()
         reader.observe(groups, now)
-        if reader.absent < 2 or len(taken) >= 4:
+        if reader.absent < 2 or sum(bool(k) for k in taken) >= MAX_PICKS:
             return []
         if sockets:
             if not all(map(self.view.inside_game, sockets)):
@@ -237,16 +239,18 @@ class ScreenWorker:
         windows_ocr=True,
         on_ocr_status=None,
         on_four_cards=None,
+        on_hover=None,
     ):
         self.db, self.on_change = db, on_change
         self.on_pick, self.on_status = on_pick, on_status
         self.windows_ocr, self.on_ocr_status = windows_ocr, on_ocr_status
         self.on_four_cards = on_four_cards
+        self.on_hover = on_hover
         self.loop = asyncio.get_running_loop()
         self.stop = threading.Event()
         self.level = 0
         self.match = 0
-        self.taken = ()
+        self.slots = (None,) * BASE_PICKS
         self.thread = threading.Thread(target=self.run, name="local-icon-matcher", daemon=True)
 
     def start(self):
@@ -256,14 +260,39 @@ class ScreenWorker:
         self.stop.set()
         await asyncio.to_thread(self.thread.join, 2.0)
 
-    def deliver(self, callback, payload, match):
+    def deliver(self, callback, payload, match, *, expected=None):
         if callback:
 
             def emit():
-                if not self.stop.is_set() and (match is None or match == self.match):
+                if (
+                    not self.stop.is_set()
+                    and (match is None or match == self.match)
+                    and (expected is None or self.slots == expected)
+                ):
                     callback(payload)
 
             self.loop.call_soon_threadsafe(emit)
+
+    def _review_between_frames(self, review, frame, sockets, match, delay):
+        # Poll only the foreground pointer while the regular card detector sleeps.
+        # A visit neither increases the card scan rate nor blocks the event loop.
+        until = time.monotonic() + delay
+        while not self.stop.is_set() and match == self.match and self.level:
+            try:
+                result = review.poll(frame, sockets, self.slots, time.monotonic())
+                if result and self.level and frame.view == capture_view(frame.monitor):
+                    self.deliver(self.on_hover, result, match)
+            except _ViewChanged:
+                review.reset()
+                return
+            except Exception:  # noqa: BLE001 - keep the normal reader alive on a cursor/driver error
+                review.reset()
+                self.stop.wait(max(0, until - time.monotonic()))
+                return
+            left = until - time.monotonic()
+            if left <= 0 or self.stop.wait(min(INTERVAL, left)) or left <= INTERVAL:
+                return
+        review.reset()
 
     def run(self):
         titles = None
@@ -276,8 +305,10 @@ class ScreenWorker:
                 titles = WindowsTitles(self.db, lambda s: self.deliver(self.on_ocr_status, s, None))
             watcher = CardWatcher(TemplateMatcher(get_index(self.db)), titles)
             reader = EquippedReader(IconIndex.build(self.db, hud=True)) if self.on_pick else None
+            hover = HoverReview(reader, titles) if reader and self.on_hover else None
             last = []
             last_match = last_status = None
+            prior_slots = self.slots
             with MSS() as capture:
                 if profile.monitor >= len(capture.monitors):
                     self.deliver(self.on_status, "display", None)
@@ -301,7 +332,13 @@ class ScreenWorker:
                         four = FourCardTracker()
                         if reader:
                             reader.reset()
+                        if hover:
+                            hover.reset()
                         last, last_match = [], match
+                    if reader and prior_slots != self.slots:
+                        prior_slots = self.slots
+                        reader.emitted.intersection_update(prior_slots)
+                        reader.streak.clear()
                     view = capture_view(monitor) if level else View("waiting")
                     resuming = bool(view.active and last and last_status not in ("active", "panel"))
                     if view.status != last_status:
@@ -322,9 +359,14 @@ class ScreenWorker:
                             if reader and waiting:
                                 reader.pause()
                             elif reader and (
-                                picked := frame.picks(reader, current, sockets, self.taken)
+                                picked := frame.picks(reader, current, sockets, prior_slots)
                             ):
-                                self.deliver(self.on_pick, picked, match)
+                                self.deliver(
+                                    self.on_pick,
+                                    reader.positions or picked,
+                                    match,
+                                    expected=prior_slots,
+                                )
                             if event := four.observe(watcher.four_cards):
                                 self.deliver(self.on_four_cards, event, match)
                         except _ViewChanged:
@@ -332,6 +374,8 @@ class ScreenWorker:
                             four.interrupt()
                             if reader:
                                 reader.pause()
+                            if hover:
+                                hover.reset()
                             last_status = None
                             self.stop.wait(0.1)
                             continue
@@ -356,7 +400,22 @@ class ScreenWorker:
                         or four.state != "none"
                     )
                     rate = 3 if fast else fps(level)
-                    self.stop.wait(1 / rate if view.active else 0.5)
+                    delay = 1 / rate if view.active else 0.5
+                    if (
+                        hover
+                        and view.status == "active"
+                        and reader.absent >= 2
+                        and not last
+                        and not any(watcher.matches)
+                        and four.state == "none"
+                        and not four.pending
+                        and not watcher.four_gap
+                    ):
+                        self._review_between_frames(hover, frame, sockets, match, delay)
+                    else:
+                        if hover:
+                            hover.reset()
+                        self.stop.wait(delay)
         except Exception:  # noqa: BLE001 - isolate optional capture backend and driver failures
             # Capture or package unavailable: leave the manual controls untouched.
             if not self.stop.is_set():

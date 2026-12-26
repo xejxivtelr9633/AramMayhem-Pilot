@@ -38,6 +38,14 @@ public static class LayoutCheck
         Expect(!new AramMayhem.WindowLayout(profile, false).AutoMini, "remember disabled");
         Expect(new AramMayhem.WindowLayout(profile, true).AutoMini, "separate profiles");
         Expect(layout.Handle("\"auto-mini-on-extra\"") == null && !layout.AutoMini, "no partial messages");
+        Expect(layout.PassMouse && layout.Handle("\"mini-pass-status\"") == "mini-pass-on",
+            "mouse pass-through on for upgrades and new installs");
+        Expect(layout.Handle("\"mini-pass-off\"") == "mini-pass-off", "opt out");
+        Expect(!new AramMayhem.WindowLayout(profile, false).PassMouse, "remember interactive mini");
+        Expect(new AramMayhem.WindowLayout(profile, true).PassMouse, "demo is independent");
+        Expect(layout.Handle("\"mini-pass-on-extra\"") == null && !layout.PassMouse, "strict commands");
+        Expect(layout.Handle("\"mini-pass-on\"") == "mini-pass-on" && !layout.AutoMini,
+            "mouse control is independent of auto mini");
         var entry = new AramMayhem.PanelMode();
         entry.Request("game-start", true, layout.AutoMini);
         Expect(!entry.Compact, "no automatic game entry when disabled");
@@ -188,6 +196,58 @@ Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition ($source + [Enviro
     subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
         env={**os.environ, "TEST_LAYOUT_SOURCE": str(source), "TEST_LAYOUT_HOME": str(tmp_path)},
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        timeout=30,
+        check=True,
+    )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="需要 Windows")
+def test_pass_through_native_styles_on_hidden_test_handle():
+    # Never load the app, its WebView or game. No cursor movement or synthetic input.
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$source = [System.IO.File]::ReadAllText($env:TEST_PASS_SOURCE)
+$checks = @'
+public static class PassCheck {
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern IntPtr CreateWindowEx(int ex, string cls, string text, int style, int x, int y,
+        int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr window, int index);
+    [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(
+        IntPtr window, out uint color, out byte alpha, out uint flags);
+    public static void Test() {
+        foreach (int start in new int[]{0x80,0x80080}) {
+            var w = CreateWindowEx(start,"STATIC","",unchecked((int)0x80000000),0,0,1,1,
+                IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+            if (w == IntPtr.Zero) throw new Exception("test HWND");
+            try {
+                int before = GetWindowLongW(w,-20);
+                var pass = new AramMayhem.MousePass();
+                foreach (var opacity in new double[]{1,0.5,0.3,1}) {
+                    byte alpha; uint color,flags;
+                    if (!pass.Set(w,true,opacity) || !pass.Active ||
+                        GetWindowLongW(w,-20)!=(before|0x80020) ||
+                        !GetLayeredWindowAttributes(w,out color,out alpha,out flags) ||
+                        (flags & 2)==0 || alpha!=(byte)Math.Round(opacity*255))
+                        throw new Exception("pass-through/opacity");
+                }
+                if (!pass.Set(w,false,1) || pass.Active || GetWindowLongW(w,-20)!=before)
+                    throw new Exception("restore style");
+                if (!pass.Set(w,true,.75) || !pass.Set(w,false,.75) ||
+                    GetWindowLongW(w,-20)!=(before|0x80000)) throw new Exception("restore opacity");
+            } finally { DestroyWindow(w); }
+        }
+    }
+}
+'@
+Add-Type -TypeDefinition ($source + [Environment]::NewLine + $checks)
+[PassCheck]::Test()
+"""
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        env={**os.environ, "TEST_PASS_SOURCE": str(ROOT / "tools/windows/MousePass.cs")},
         creationflags=subprocess.CREATE_NO_WINDOW,
         timeout=30,
         check=True,

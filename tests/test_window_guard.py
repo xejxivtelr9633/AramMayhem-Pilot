@@ -47,6 +47,30 @@ class Desktop:
     def bounds(self, window):
         return self.boxes.get(window)
 
+    def pinned_pass_through(self):
+        return False
+
+    def cursor(self):
+        return (-1335, 930)
+
+
+def test_click_through_overlays_are_masked_and_cursor_is_foreground_only(desktop):
+    desktop.front = GAME
+    desktop.at = lambda x, y: GAME
+    desktop.pinned_pass_through = lambda: True
+    view = window_guard.capture_view(DISPLAY)
+    assert view.panel == PANEL
+    assert window_guard.game_cursor(view) == (-1335, 930)
+    desktop.at = lambda x, y: OTHER
+    assert window_guard.game_cursor(view) is None
+    desktop.at = lambda x, y: GAME
+    desktop.cursor = lambda: (-1700, 200)
+    assert window_guard.game_cursor(view) is None
+    desktop.cursor = lambda: pytest.fail("no cursor sampling outside a verified foreground game")
+    desktop.front = HOST
+    assert window_guard.game_cursor(view) is None
+    assert window_guard.game_cursor(View("panel", GAME)) is None
+
 
 @pytest.fixture
 def desktop(monkeypatch):

@@ -53,14 +53,15 @@ namespace AramMayhem
     // Coordinates are native desktop pixels. No display names or handles are persisted.
     internal sealed class WindowLayout
     {
-        private readonly string mainFile, sizeFile, avoidFile, autoFile;
+        private readonly string mainFile, sizeFile, avoidFile, autoFile, passFile;
         private static readonly Regex SizeCommand = new Regex(
             @"\A""mini-size-save-([89][05]|1[0-4][05]|150)""\z", RegexOptions.CultureInvariant);
         private static readonly Regex ToggleCommand = new Regex(
-            @"\A""(auto-mini|avoid-four)-(status|on|off)""\z", RegexOptions.CultureInvariant);
+            @"\A""(auto-mini|avoid-four|mini-pass)-(status|on|off)""\z", RegexOptions.CultureInvariant);
         internal int Percent { get; private set; }
         internal bool AvoidFour { get; private set; }
         internal bool AutoMini { get; private set; }
+        internal bool PassMouse { get; private set; }
         internal Rectangle BeforeCompact { get; set; }
 
         internal WindowLayout(string profile, bool demo)
@@ -72,6 +73,8 @@ namespace AramMayhem
             AvoidFour = Read(avoidFile) != "0";
             autoFile = prefix + "auto-mini.local.txt";
             AutoMini = Read(autoFile) != "0";
+            passFile = prefix + "mini-pass.local.txt";
+            PassMouse = Read(passFile) != "0";
             int n;
             Percent = Int32.TryParse(Read(sizeFile), NumberStyles.None, CultureInfo.InvariantCulture, out n)
                 && n >= 80 && n <= 150 && n % 5 == 0 ? n : 100;
@@ -109,15 +112,16 @@ namespace AramMayhem
             {
                 string key = option.Groups[1].Value;
                 string action = option.Groups[2].Value;
-                bool onEntry = key == "auto-mini";
-                bool enabled = onEntry ? AutoMini : AvoidFour;
+                string path = key == "auto-mini" ? autoFile : key == "mini-pass" ? passFile : avoidFile;
+                bool enabled = key == "auto-mini" ? AutoMini : key == "mini-pass" ? PassMouse : AvoidFour;
                 bool persisted = true;
                 if (action != "status")
                 {
                     enabled = action == "on";
-                    if (onEntry) AutoMini = enabled;
+                    if (key == "auto-mini") AutoMini = enabled;
+                    else if (key == "mini-pass") PassMouse = enabled;
                     else AvoidFour = enabled;
-                    persisted = Write(onEntry ? autoFile : avoidFile, enabled ? "1" : "0");
+                    persisted = Write(path, enabled ? "1" : "0");
                 }
                 return key + (enabled ? "-on" : "-off") + (persisted ? "" : "-temporary");
             }
