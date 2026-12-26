@@ -101,6 +101,7 @@ tests/test_vision_matcher.py
 tests/test_window_guard.py
 tests/test_window_layout.py
 tests/test_window_opacity.py
+tests/windows/MiniExpandTest.cs
 tools/__init__.py
 tools/benchmark_engine.py
 tools/build_native.py
@@ -115,6 +116,7 @@ tools/windows-requirements.txt
 tools/windows/BuildIcon.cs
 tools/windows/DataSetup.cs
 tools/windows/DesktopUpdate.cs
+tools/windows/MiniExpand.cs
 tools/windows/MousePass.cs
 tools/windows/Panel.cs
 tools/windows/PilotServer.cs

@@ -228,17 +228,65 @@ async def test_mouse_pass_follows_native_state_including_temporary_mini(componen
         assert await page.evaluate(
             "$('mini-strip').inert && document.body.scrollWidth <= innerWidth"
         )
-        assert not await page.locator("#pin:visible,#mini:visible,#mini-opacity:visible").count()
+        assert not await page.locator("#pin:visible,#mini-opacity:visible").count()
+        assert await page.is_visible("#mini") and await page.inner_text("#mini-label") == "展开"
+        await page.wait_for_function("windowMessages.some(s=>s.startsWith('mini-expand:'))")
+        await page.evaluate("emitMini('expand-mounted')")
+        assert await page.is_hidden("#mini") and await page.evaluate(
+            "$('mini').getBoundingClientRect().width>40"
+        )
         assert "悬停" in await page.inner_text("#mini-offers")
         await page.evaluate("emitMini('mouse-pass-idle');emitMini('mini-off')")
         assert await page.is_hidden("#mini-pass-note")
-        assert await page.evaluate("!$('mini-strip').inert")
+        assert await page.evaluate(
+            "!$('mini-strip').inert && !document.body.classList.contains('expand-mounted')"
+        )
+        await page.evaluate("windowMessages.length=0")
     await page.evaluate("emitMini('mini-on');emitMini('mouse-pass-unavailable')")
     assert await page.is_visible("#mini")
     assert await page.is_hidden("#mini-pass-note")
     await page.evaluate("emitMini('mini-off');$('mini-pass').click()")
     assert await page.evaluate("windowMessages.at(-1)") == "mini-pass-off"
     assert await page.evaluate("sent.length") == 0
+
+
+async def test_expand_anchor_tracks_rounded_edges_and_ignores_late_reply(component):
+    page = component
+    await page.evaluate("""() => {
+        const emit = data => chrome.webview.listener({data});
+        Object.assign(state, {phase:'IN_GAME',champion:{id:'164', name:'卡蜜尔'},
+            build:{champion:{id:'164'},slots:[],threat:{ratio_ad:.5}},
+            selected:[null,null,null,null],vision:{enabled:true,status:'active'}});
+        window.lastExpand = ()=>windowMessages.filter(x=>x.startsWith('mini-expand:')).at(-1);
+        emit("mini-on");emit("mouse-pass-active");
+    }""")
+    for width, height in ((390, 196), (390, 100), (310, 164), (300, 100), (586, 295)):
+        await page.set_viewport_size({"width": width, "height": height})
+        await page.wait_for_function(
+            "lastExpand()?.startsWith('mini-expand:'+innerWidth+','+innerHeight+',')"
+        )
+        coords = await page.evaluate("""() => {
+            const b = $('mini').getBoundingClientRect();
+            const geometry = [innerWidth,innerHeight,b.left,b.top,b.right,b.bottom].map(Math.round);
+            if (lastExpand() !== "mini-expand:"+geometry.join(",")) throw Error(lastExpand());
+            return geometry;
+        }""")
+        _, _, left, top, right, bottom = coords
+        assert 0 < width - right <= 0.04 * width and 0 <= top <= 10
+        assert right - left == 58 and 18 <= bottom - top <= 32
+        await page.evaluate("chrome.webview.listener({data:'expand-mounted'})")
+        assert await page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    await page.evaluate("chrome.webview.listener({data:'expand-fallback'})")
+    assert "托盘" in await page.inner_text("#mini-pass-note")
+    await page.evaluate("""() => {
+        for (const data of ["mouse-pass-idle","mini-off","expand-mounted"])
+            chrome.webview.listener({data});
+        windowMessages.length=0;
+    }""")
+    await page.set_viewport_size({"width": 960, "height": 720})
+    await page.evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+    assert await page.is_visible("#mini") and await page.inner_text("#mini-label") == "小窗"
+    assert await page.evaluate("!lastExpand() && !$('mini-strip').inert")
 
 
 async def test_auto_game_entry_once_and_manual_expansion(component):

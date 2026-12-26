@@ -145,7 +145,9 @@ v0.11.4 针对心之钢等带有彩色光效的卡面，区分暗色卡面轮廓
 
 主窗口首次在主屏左上角打开，退出时保存普通窗口的屏幕像素坐标和宽高。若从小窗退出，使用缩小前的位置。重新打开时适配当前显示器可用工作区。小窗和置顶使用仅限同源的 WebView2 消息，互相独立。小窗位于当前屏幕右上方，按屏幕高度和用户设置的 80%–150% 比例调整原生窗口及内容，补偿 WebView2 已应用的系统缩放。高度不足时切换紧凑布局。展开时恢复原有位置和最大化状态。
 
-小窗默认对宿主 HWND 应用 [Windows 分层窗口](https://learn.microsoft.com/zh-cn/windows/win32/winmsg/window-features) 的 `WS_EX_LAYERED | WS_EX_TRANSPARENT`，包括不透明度 100% 时。展开后恢复原窗口样式。识别仍屏蔽置顶穿透小窗，避免将下层窗口命中当成图像无遮挡。`tests/test_window_layout.py` 使用隐藏的独立 Windows 句柄验证样式与透明度，`tests/test_hover_review.py` 使用合成状态栏，不启动助手或游戏。
+小窗默认对宿主 HWND 应用 [Windows 分层窗口](https://learn.microsoft.com/zh-cn/windows/win32/winmsg/window-features) 的 `WS_EX_LAYERED | WS_EX_TRANSPARENT`，包括不透明度 100% 时。WebView 报告「展开」按钮的边界和视口尺寸。宿主校验来源、尺寸和位置后，按客户区的实际像素换算，使用从属于宿主的独立窗口 `MiniExpand` 接收按钮范围内的点击。显示按钮不会激活主窗，按钮外的区域和圆角留白仍然穿透。坐标无效时隐藏按钮，保留托盘展开入口。展开时先移除按钮再恢复原窗口样式。识别仍屏蔽置顶穿透小窗，避免将下层窗口命中当成图像无遮挡。
+
+`tests/test_window_layout.py` 在独立的非活动桌面用测试窗口验证透明度、移动、缩放以及按钮内外的命中范围。`tests/test_hover_review.py` 使用合成状态栏。两项测试都不启动助手或游戏。
 
 v0.11.0 起，正式桌面版使用运行时的本次会话对局序号 `match_number` 区分对局。进入对局发送一次 `game-start`，离开时发送 `game-end`。宿主再核对一次当前状态，避免页面重载后覆盖手动展开的选择。普通小窗持续至离开对局，四选一临时避让只在卡片消失时还原自身。开关默认开启，使用独立的本机设置。演示模式不触发自动进游戏缩窗。
 

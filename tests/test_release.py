@@ -32,6 +32,8 @@ class ReleaseTests(unittest.TestCase):
             "web/TAILWIND-LICENSE.txt",
             "tools/windows/DataSetup.cs",
             "tools/windows/DesktopUpdate.cs",
+            "tools/windows/MiniExpand.cs",
+            "tests/windows/MiniExpandTest.cs",
             "backend/upgrade.py",
             "backend/upgrade_worker.py",
             "tools/source-files.txt",
@@ -48,7 +50,7 @@ class ReleaseTests(unittest.TestCase):
             ("backend", {".py"}),
             ("tools", {".py", ".cs", ".manifest", ".txt"}),
             ("web", {".html", ".css", ".js", ".svg", ".txt"}),
-            ("tests", {".py", ".json"}),
+            ("tests", {".py", ".json", ".cs"}),
             ("docs", {".md"}),
             ("rust/engine/src", {".rs"}),
         ]:
@@ -70,13 +72,13 @@ class ReleaseTests(unittest.TestCase):
     def test_project_license_and_third_party_notices(self):
         terms = self.root / "LICENSE"
         text = terms.read_text("utf-8")
-        # the-shop/mitnc@c60939f0, with only the project copyright line substituted.
+        # the-shop/mitnc@8dea1970 (v1.1), with only the project copyright line substituted.
         self.assertEqual(
             hashlib.sha256(text.encode("utf-8")).hexdigest(),
-            "49cba85427bf4a2c3324aacbc95702b64b30de67f78127b398a30953d2c02bbb",
+            "f52f1918dfb5c071be568ef60d69f01af487f906a0ecbae38a5a38a59967f1b7",
         )
         project = tomllib.loads((self.root / "pyproject.toml").read_text("utf-8"))["project"]
-        self.assertEqual(project["license"], "LicenseRef-MITNC-1.0")
+        self.assertEqual(project["license"], "LicenseRef-MITNC-1.1")
         self.assertIn(f"SPDX-License-Identifier: {project['license']}", text)
         self.assertIn("LICENSE", project["license-files"])
         manifest = self.root / "rust/engine/Cargo.toml"
@@ -86,7 +88,7 @@ class ReleaseTests(unittest.TestCase):
         for file in ("README.md", "CONTRIBUTING.md", "CODE_SIGNING.md", "THIRD_PARTY.md"):
             with self.subTest(file=file):
                 doc = (self.root / file).read_text("utf-8")
-                self.assertIn("MITNC-1.0", doc)
+                self.assertIn("MITNC-1.1", doc)
                 self.assertIn("](LICENSE)", doc)
                 self.assertNotIn("Free code signing provided by", doc)
         tailwind = (self.root / "web/TAILWIND-LICENSE.txt").read_text("utf-8")
@@ -102,7 +104,9 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(f'args.Uri == "{url}"', panel)
         self.assertIn('Path.Combine(RuntimeFiles.Root, "LICENSE")', setup)
         for source in (page, setup):
-            self.assertIn("MITNC-1.0", source)
+            self.assertIn("MITNC-1.1", source)
+            self.assertNotIn("MITNC-1.0", source)
+            self.assertNotIn("NO CLAUDE", source.upper())
 
     def test_no_wildcard_and_no_path_escape(self):
         (self.temp / "tools").mkdir()

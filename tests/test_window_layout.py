@@ -1,7 +1,8 @@
-"""Check window geometry and persistence in memory, without a Form or WebView."""
+"""Test layout in memory and native hit testing on a separate, inactive desktop."""
 
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -252,3 +253,28 @@ Add-Type -TypeDefinition ($source + [Environment]::NewLine + $checks)
         timeout=30,
         check=True,
     )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="需要 Windows")
+def test_only_expand_button_receives_hits(tmp_path):
+    """Compile just the two window helpers. No game, application or input events."""
+    csc = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    probe = tmp_path / "MiniExpandTest.exe"
+    subprocess.run(
+        [
+            csc,
+            "/nologo",
+            "/warnaserror+",
+            "/target:exe",
+            "/r:System.Drawing.dll",
+            "/r:System.Windows.Forms.dll",
+            f"/out:{probe}",
+            ROOT / "tools/windows/MousePass.cs",
+            ROOT / "tools/windows/MiniExpand.cs",
+            ROOT / "tests/windows/MiniExpandTest.cs",
+        ],
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        timeout=30,
+        check=True,
+    )
+    subprocess.run([probe], creationflags=subprocess.CREATE_NO_WINDOW, timeout=20, check=True)

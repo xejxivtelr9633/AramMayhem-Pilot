@@ -218,6 +218,12 @@ namespace AramMayhem
                 browser.WebMessageReceived += delegate(object sender, CoreWebView2WebMessageReceivedEventArgs args)
                 {
                     if (args.Source != address || token.IsCancellationRequested) return;
+                    if (args.WebMessageAsJson.StartsWith(MiniExpand.Prefix, StringComparison.Ordinal))
+                    {
+                        bool placed = host.PlaceExpandButton(args.WebMessageAsJson);
+                        browser.PostWebMessageAsString(placed ? "expand-mounted" : "expand-fallback");
+                        return;
+                    }
                     if (update != null && update.Handle(args.WebMessageAsJson)) return;
                     switch (args.WebMessageAsJson)
                     {
