@@ -33,6 +33,7 @@ class ReleaseTests(unittest.TestCase):
             "tools/windows/DataSetup.cs",
             "tools/windows/DesktopUpdate.cs",
             "tools/windows/MiniExpand.cs",
+            "tools/windows/MiniLayoutEditor.cs",
             "tools/windows/CardScores.cs",
             "backend/vision_matcher/score_overlay.py",
             "tests/windows/CardScoresTest.cs",

@@ -134,6 +134,7 @@ class CardWatcher:
     def reset(self, count=3, *, keep_layout=False):
         self.four_cards = "none"
         self.visible_row = ()
+        self.labels = ()
         # A window move can race a reroll. Keep only the coordinates of the
         # known row, never the identities, images or confirmation history.
         if not keep_layout:
@@ -153,7 +154,8 @@ class CardWatcher:
         shape = (band.shape[:2], height)
         if self.four_positions and self.four_shape != shape:
             self.reset()
-        row = locate(band, height, cover=cover, previous=self.four_positions)
+        labels, self.labels = self.labels, ()
+        row = locate(band, height, cover=cover, previous=self.four_positions, labels=labels)
         if not row:
             if self.four_positions:
                 self.four_gap += 1
@@ -169,7 +171,7 @@ class CardWatcher:
         )
         hits = self.process(icons, titles)
         if any(hits):
-            self.visible_row = tuple(row)
+            self.visible_row = tuple(face.measure_rails(band) for face in row)
         self.four_gap = 0
         if len(row) == 4 and not any(self.shards):
             self.four_positions = tuple(row)
@@ -372,6 +374,8 @@ class ScreenWorker:
                                     current,
                                     captured,
                                 )
+                                if labels:
+                                    watcher.labels = labels.footprints(band)
                             # Do not mistake a re-layout or a reroll for a selection.
                             waiting = (
                                 watcher.four_cards != "none" or watcher.four_gap
