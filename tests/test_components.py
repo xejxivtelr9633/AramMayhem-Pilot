@@ -1177,6 +1177,8 @@ async def test_isolated_vision_form_and_coordinates_never_send_pixels(component)
     await page.evaluate("$('vision-status').onclick()")
     await page.wait_for_function("!$('vision-fields').disabled")
     assert await page.is_disabled("#record-on")
+    assert await page.is_disabled("#card-scores-on")
+    assert await page.is_checked("#card-scores-on")
     assert await page.is_disabled("#ocr-on")
     assert await page.get_attribute("[data-page=vision]", "aria-pressed") == "true"
     await page.evaluate("""() => {
@@ -1185,6 +1187,7 @@ async def test_isolated_vision_form_and_coordinates_never_send_pixels(component)
       $('record-on').checked=true;
     }""")
     assert await page.is_enabled("#record-on")
+    assert await page.is_enabled("#card-scores-on")
     assert await page.is_enabled("#ocr-on")
     assert await page.is_checked("#ocr-on")
     if os.getenv("PILOT_COMPONENT_SHOTS"):
@@ -1213,7 +1216,7 @@ async def test_isolated_vision_form_and_coordinates_never_send_pixels(component)
           const el=$('coach-settings');
           return el.scrollWidth<=el.clientWidth && $('save-vision').getBoundingClientRect().bottom<innerHeight;
         }""")
-    await page.evaluate("$('save-vision').onclick()")
+    await page.evaluate("$('card-scores-on').checked=false; $('save-vision').onclick()")
     sent = await page.evaluate("sent[0]")
     assert sent == [
         "/api/vision/settings",
@@ -1221,6 +1224,7 @@ async def test_isolated_vision_form_and_coordinates_never_send_pixels(component)
             "enabled": True,
             "auto_record": True,
             "windows_ocr": True,
+            "show_card_scores": False,
             "monitor": 1,
             "cards": {
                 "width": 1920,

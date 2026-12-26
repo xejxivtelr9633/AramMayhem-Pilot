@@ -164,6 +164,7 @@ class Preferences:
         try:
             self.update_settings(
                 enable_icon_matcher=options.enabled,
+                show_card_scores=options.show_card_scores,
                 windows_ocr_fallback=options.windows_ocr,
                 enable_auto_record=options.auto_record,
             )

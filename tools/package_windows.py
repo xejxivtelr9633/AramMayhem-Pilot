@@ -79,6 +79,7 @@ def check_defaults(root: Path):
     roi = json.loads((config / "roi_profile.json").read_bytes())
     if (
         any(v for k, v in settings.items() if k.startswith("enable_"))
+        or settings.get("show_card_scores") is not True
         or settings["lcu_lockfile"]
         or settings["host"] != "127.0.0.1"
         or roi["calibrated"]
@@ -95,6 +96,7 @@ def check_defaults(root: Path):
             "lcu_lockfile",
             "thresholds",
             "enable_icon_matcher",
+            "show_card_scores",
             "windows_ocr_fallback",
             "enable_auto_record",
             "enable_auto_accept",

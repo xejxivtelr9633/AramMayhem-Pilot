@@ -16,6 +16,7 @@ from backend.vision_matcher.equipped import EquippedReader, lower_hud
 from backend.vision_matcher.hover_review import INTERVAL, HoverReview
 from backend.vision_matcher.icon_indexer import IconIndex, get_index
 from backend.vision_matcher.roi_locator import ROIProfile, enable_dpi_awareness
+from backend.vision_matcher.score_overlay import locate_scores
 from backend.vision_matcher.template_matcher import MIN_SCORE, Hit, TemplateMatcher
 from backend.vision_matcher.window_guard import View, capture_view
 from backend.vision_matcher.windows_titles import ANVIL, WindowsTitles, title_gray, title_key
@@ -132,6 +133,7 @@ class CardWatcher:
 
     def reset(self, count=3, *, keep_layout=False):
         self.four_cards = "none"
+        self.visible_row = ()
         # A window move can race a reroll. Keep only the coordinates of the
         # known row, never the identities, images or confirmation history.
         if not keep_layout:
@@ -146,6 +148,7 @@ class CardWatcher:
         self.shards = [False] * count
 
     def process_band(self, band, height, *, cover=None):
+        self.visible_row = ()
         self.four_cards = "none"
         shape = (band.shape[:2], height)
         if self.four_positions and self.four_shape != shape:
@@ -165,6 +168,8 @@ class CardWatcher:
             *((None, None) if face.hidden else face.crops(band) for face in row), strict=True
         )
         hits = self.process(icons, titles)
+        if any(hits):
+            self.visible_row = tuple(row)
         self.four_gap = 0
         if len(row) == 4 and not any(self.shards):
             self.four_positions = tuple(row)
@@ -240,12 +245,14 @@ class ScreenWorker:
         on_ocr_status=None,
         on_four_cards=None,
         on_hover=None,
+        on_score_row=None,
     ):
         self.db, self.on_change = db, on_change
         self.on_pick, self.on_status = on_pick, on_status
         self.windows_ocr, self.on_ocr_status = windows_ocr, on_ocr_status
         self.on_four_cards = on_four_cards
         self.on_hover = on_hover
+        self.on_score_row = on_score_row
         self.loop = asyncio.get_running_loop()
         self.stop = threading.Event()
         self.level = 0
@@ -307,6 +314,7 @@ class ScreenWorker:
             reader = EquippedReader(IconIndex.build(self.db, hud=True)) if self.on_pick else None
             hover = HoverReview(reader, titles) if reader and self.on_hover else None
             last = []
+            had_labels = False
             last_match = last_status = None
             prior_slots = self.slots
             with MSS() as capture:
@@ -344,12 +352,26 @@ class ScreenWorker:
                     if view.status != last_status:
                         self.deliver(self.on_status, view.status, None)
                         last_status = view.status
+                    labels = None
                     if view.active:
                         frame = _Frame(capture, monitor, view)
                         try:
+                            captured = time.monotonic()
                             current = frame.offers(watcher, band, boxes)
                             if self.stop.is_set() or match != self.match or not self.level:
                                 raise _ViewChanged
+                            # Only this capture can place a label. The panel may retain
+                            # previous choices during a reroll or a HUD review.
+                            if self.on_score_row and current:
+                                labels = locate_scores(
+                                    view,
+                                    monitor,
+                                    band,
+                                    watcher.visible_row,
+                                    boxes,
+                                    current,
+                                    captured,
+                                )
                             # Do not mistake a re-layout or a reroll for a selection.
                             waiting = (
                                 watcher.four_cards != "none" or watcher.four_gap
@@ -370,6 +392,9 @@ class ScreenWorker:
                             if event := four.observe(watcher.four_cards):
                                 self.deliver(self.on_four_cards, event, match)
                         except _ViewChanged:
+                            if had_labels:
+                                self.deliver(self.on_score_row, None, match)
+                                had_labels = False
                             watcher.reset(keep_layout=four.state != "none")
                             four.interrupt()
                             if reader:
@@ -391,6 +416,9 @@ class ScreenWorker:
                     if current != last:
                         self.deliver(self.on_change, current, match)
                         last = current
+                    if labels or had_labels:
+                        self.deliver(self.on_score_row, labels, match)
+                        had_labels = labels is not None
                     tracking = reader and (reader.streak or (reader.options and reader.absent > 0))
                     fast = (
                         tracking
@@ -422,5 +450,6 @@ class ScreenWorker:
                 self.deliver(self.on_change, [], None)
                 self.deliver(self.on_status, "unavailable", None)
         finally:
+            self.deliver(self.on_score_row, None, None)
             if titles:
                 titles.close()

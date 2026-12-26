@@ -14,6 +14,7 @@ namespace AramMayhem
         private readonly TaskCompletionSource<string> ready = new TaskCompletionSource<string>();
         private bool started;
         internal event Action Stopped;
+        internal event Action<string> ScoreLine;
 
         internal async Task<string> StartAsync(bool demo, int port, IntPtr panel, CancellationToken token)
         {
@@ -41,6 +42,13 @@ namespace AramMayhem
             child.EnableRaisingEvents = true;
             child.OutputDataReceived += delegate(object sender, DataReceivedEventArgs args)
             {
+                const string scores = "PILOT_SCORES ";
+                if (!demo && args.Data != null && args.Data.StartsWith(scores, StringComparison.Ordinal))
+                {
+                    var callback = ScoreLine;
+                    if (callback != null) callback(args.Data.Substring(scores.Length));
+                    return;
+                }
                 const string prefix = "PILOT_READY ";
                 if (args.Data == null || !args.Data.StartsWith(prefix, StringComparison.Ordinal)) return;
                 int actual;

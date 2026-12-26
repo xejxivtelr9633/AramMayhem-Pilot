@@ -15,6 +15,7 @@
     "tank": 50
   },
   "enable_icon_matcher": false,
+  "show_card_scores": true,
   "windows_ocr_fallback": true,
   "enable_auto_record": false,
   "enable_auto_accept": false,

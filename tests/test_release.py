@@ -33,6 +33,9 @@ class ReleaseTests(unittest.TestCase):
             "tools/windows/DataSetup.cs",
             "tools/windows/DesktopUpdate.cs",
             "tools/windows/MiniExpand.cs",
+            "tools/windows/CardScores.cs",
+            "backend/vision_matcher/score_overlay.py",
+            "tests/windows/CardScoresTest.cs",
             "tests/windows/MiniExpandTest.cs",
             "backend/upgrade.py",
             "backend/upgrade_worker.py",
@@ -149,6 +152,7 @@ class ReleaseTests(unittest.TestCase):
         env.write_text("OPENAI_API_KEY=\n")
         for file, key, value in [
             ("settings", "enable_ai", True),
+            ("settings", "show_card_scores", False),
             ("settings", "lcu_lockfile", "private"),
             ("settings", "api_key", "must-never-leak"),
             ("roi_profile", "calibrated", True),

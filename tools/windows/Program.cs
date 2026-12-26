@@ -101,6 +101,7 @@ namespace AramMayhem
         private readonly System.Windows.Forms.Timer activation = new System.Windows.Forms.Timer();
         private readonly MousePass mousePass = new MousePass();
         private MiniExpand expandButton;
+        private CardScores cardScores;
         private readonly NotifyIcon restoreIcon = new NotifyIcon();
         internal event Action ExpandRequested;
         private readonly Panel cover = new Panel();
@@ -223,6 +224,22 @@ namespace AramMayhem
             return expandButton.Place(message);
         }
 
+        private void ReceiveScores(string line)
+        {
+            if (stopping || !IsHandleCreated) return;
+            int at = Environment.TickCount;
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    if (stopping || IsDisposed || cover.Visible) return;
+                    if (cardScores == null) cardScores = new CardScores(this);
+                    cardScores.Receive(line, at);
+                });
+            }
+            catch (InvalidOperationException) { }
+        }
+
         private void CenterCover()
         {
             center.Location = new Point((cover.Width - center.Width) / 2, (cover.Height - center.Height) / 2);
@@ -245,6 +262,7 @@ namespace AramMayhem
         private void Problem(string message, int code)
         {
             if (stopping || IsDisposed) return;
+            if (cardScores != null) cardScores.Clear();
             SetMousePass(false);
             Program.Result = code;
             Text = caption + " · 启动提示";
@@ -285,6 +303,7 @@ namespace AramMayhem
                 token.ThrowIfCancellationRequested();
                 status.Text = "正在加载国服数据…";
                 dataProgress.Visible = false;
+                if (!Program.Demo && !Program.SelfTest) Program.Server.ScoreLine += ReceiveScores;
                 address = await Program.Server.StartAsync(Program.Demo, Program.Port, Handle, token);
                 token.ThrowIfCancellationRequested();
                 Program.Server.Stopped += delegate
@@ -328,6 +347,8 @@ namespace AramMayhem
             if (!Program.SelfTest)
                 LayoutSettings.SaveMain(WindowState == FormWindowState.Normal ? Bounds : RestoreBounds);
             stopping = true;
+            Program.Server.ScoreLine -= ReceiveScores;
+            if (cardScores != null) cardScores.Clear();
             if (expandButton != null) expandButton.Clear();
             lifetime.Cancel();
             activation.Stop();
@@ -339,6 +360,7 @@ namespace AramMayhem
         {
             if (disposing)
             {
+                if (cardScores != null) cardScores.Dispose();
                 if (expandButton != null) expandButton.Dispose();
                 restoreIcon.Dispose();
                 activation.Dispose();

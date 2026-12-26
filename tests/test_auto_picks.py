@@ -567,7 +567,14 @@ async def test_calibration_validation_and_api_privacy(pilot, monkeypatch):
         "height": 1080,
         "points": [[420, 940], [470, 940], [420, 985], [470, 985], [436, 940]],
     }
-    data = {**GO, "monitor": 2, "cards": cards, "hud": hud, "windows_ocr": False}
+    data = {
+        **GO,
+        "monitor": 2,
+        "cards": cards,
+        "hud": hud,
+        "windows_ocr": False,
+        "show_card_scores": False,
+    }
     app = create_app(runtime=pilot)
     app.state.pilot = pilot
     host = "http://127.0.0.1:8765"
@@ -583,6 +590,9 @@ async def test_calibration_validation_and_api_privacy(pilot, monkeypatch):
         profile = (await client.get("/api/vision/settings")).json()
         assert profile["cards_calibrated"] and profile["hud_calibrated"] and profile["monitor"] == 2
         assert not profile["windows_ocr"]
+        assert not profile["show_card_scores"]
+        assert not json.loads(pilot.preferences.settings.read_bytes())["show_card_scores"]
+        assert not pilot.snapshot["state"]["vision"]["show_card_scores"]
         assert not json.loads(pilot.preferences.settings.read_bytes())["windows_ocr_fallback"]
         bad_ocr = await client.post("/api/vision/settings", json={**data, "windows_ocr": "yes"})
         assert bad_ocr.status_code == 422

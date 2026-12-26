@@ -3,6 +3,7 @@
   const dialog = $("coach-settings"), calibration = $("calibration");
   const image = $("cal-image"), zoom = $("cal-zoom"), hudCount = $("cal-count");
   const enabled = $("vision-on"), record = $("record-on"), ocr = $("ocr-on");
+  const cardScores = $("card-scores-on");
   let epoch = 0, profile = null, marks = {}, kind, points = [], bitmap = null;
   let busy = false, confirmClear = false;
   let reading = null;
@@ -51,6 +52,7 @@
     $("vision-fields").disabled = busy || !profile;
     $("save-vision").disabled = busy || !profile;
     record.disabled = !enabled.checked;
+    cardScores.disabled = !enabled.checked;
     ocr.disabled = !enabled.checked;
     ocrHint(state?.vision?.ocr_status || profile?.ocr_status);
     if (record.disabled) record.checked = false;
@@ -97,6 +99,7 @@
       if (token !== epoch || !dialog.open) return;
       profile = data;
       enabled.checked = data.enabled;
+      cardScores.checked = data.show_card_scores !== false;
       ocr.checked = data.windows_ocr !== false;
       record.checked = data.auto_record;
       $("monitor-id").value = data.monitor;
@@ -151,7 +154,8 @@
     note("正在应用识别设置…");
     try {
       const next = await panelPost("vision/settings",{
-        enabled:enabled.checked, auto_record:record.checked, windows_ocr:ocr.checked, monitor, ...marks
+        enabled:enabled.checked, auto_record:record.checked, windows_ocr:ocr.checked,
+        show_card_scores:cardScores.checked, monitor, ...marks
       });
       accept(next);
       if (token!==epoch) return;

@@ -233,6 +233,7 @@ async def test_worker_reports_obstruction_then_visible_then_end_without_claiming
     area = offer_band(desktop)
     shown, panel, active = True, BIG, False
     events, changes = asyncio.Queue(), asyncio.Queue()
+    layouts = []
     picks, captures = [], []
 
     def view(monitor):
@@ -263,7 +264,12 @@ async def test_worker_reports_obstruction_then_visible_then_end_without_claiming
     monkeypatch.setattr(card_watcher, "capture_view", view)
     monkeypatch.setattr(ROIProfile, "load", ROIProfile.standard)
     worker = ScreenWorker(
-        db, changes.put_nowait, picks.append, windows_ocr=False, on_four_cards=events.put_nowait
+        db,
+        changes.put_nowait,
+        picks.append,
+        windows_ocr=False,
+        on_four_cards=events.put_nowait,
+        on_score_row=layouts.append,
     )
     worker.level = 3
     worker.match = 71
@@ -273,11 +279,19 @@ async def test_worker_reports_obstruction_then_visible_then_end_without_claiming
             assert await events.get() == "blocked"
             masked = await changes.get()
             assert len(masked) == 4 and not masked[0]
+            while not layouts:
+                await asyncio.sleep(0.01)
+            assert layouts[-1].slots[0] is None
+            assert layouts[-1].game == 42 and len(layouts[-1].slots) == 4
             panel = SMALL
             assert await events.get() == "visible"
             while not (resolved := await changes.get())[0]:
                 assert len(resolved) == 4
             assert all(k in group for k, group in zip(CARDS, resolved, strict=True))
+            # The first icon is shared, even when uncovered. It stays blank
+            # until the title reader can resolve it (disabled for this test).
+            assert layouts[-1].slots[1].key == CARDS[1]
+            assert all(slot is None or slot.left < 0 for slot in layouts[-1].slots)
             # Reroll animation and switching back into the game must not toggle the window.
             before = len(captures)
             shown, active = False, True
@@ -291,6 +305,7 @@ async def test_worker_reports_obstruction_then_visible_then_end_without_claiming
             # geometry event must close the temporary window after three blanks.
             shown, active = False, False
             assert await events.get() == "none"
+            assert layouts[-1] is None
             assert events.empty() and not picks
             assert all(rect == area for rect in captures)
     finally:

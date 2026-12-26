@@ -29,6 +29,7 @@ class Settings(BaseModel):
     lcu_lockfile: str = ""
     thresholds: Thresholds = Field(default_factory=Thresholds)
     enable_icon_matcher: bool = False
+    show_card_scores: StrictBool = True  # Only while desktop card recognition is active.
     windows_ocr_fallback: StrictBool = True  # Inert until the user enables the vision worker.
     enable_auto_record: StrictBool = False
     enable_auto_accept: StrictBool = False
@@ -98,6 +99,7 @@ class Calibration(BaseModel):
 class VisionOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: StrictBool
+    show_card_scores: StrictBool = True
     windows_ocr: StrictBool = True
     auto_record: StrictBool
     monitor: int = Field(ge=1, le=16, strict=True)
