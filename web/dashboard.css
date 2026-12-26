@@ -591,9 +591,18 @@ footer .legal {flex-basis:100%;line-height:1.6}
 #mini-title,#mini-strip,#mini-pass-note {display:none}
 body.compact .brand,body.compact .controls>:not(:is(#mini,#pin,#mini-title,#mini-opacity,#mini-pass-note)),
 body.compact main>:not(#connection-note),body.compact footer{display:none}
-body.compact.mouse-pass .controls :is(#mini,#pin,#mini-opacity){display:none}
+body.compact.mouse-pass .controls :is(#pin,#mini-opacity,#mini svg){display:none}
+body.compact.mouse-pass .controls #mini {
+  width:58px;min-width:58px;background:#62e3c5;color:#0a2327;font-weight:700;border:0;
+}
+/* Keep the anchor in layout. Only the owned native button paints over it. */
+body.compact.mouse-pass:is(.expand-mounted,.expand-fallback) .controls #mini {visibility:hidden}
 body.compact.mouse-pass .controls #mini-pass-note{display:block;flex:none;color:var(--mint);
-  background:#143730;padding:4px 7px;border-radius:5px;line-height:19px;font-size:11px;white-space:nowrap}
+  padding:0 3px;line-height:19px;font-size:11px;white-space:nowrap}
+body.compact.mouse-pass .controls #mini-pass-note::before {
+  content:"";display:inline-block;vertical-align:2px;margin-right:5px;width:5px;height:5px;
+  border-radius:50%;background:currentColor;
+}
 .compact .topbar .shell {padding:4px 0;min-height:0;width:96%}
 .compact .controls {width:100%;gap:5px;flex-wrap:nowrap}
 .compact .controls .button {height:27px;font-size:12px;gap:4px;padding-inline:7px;flex:none}

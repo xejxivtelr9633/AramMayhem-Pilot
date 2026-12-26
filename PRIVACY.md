@@ -29,7 +29,7 @@
 
 正式版在 %LOCALAPPDATA%\AramMayhem-Pilot\config 的 window-bounds.local.txt 保存主窗口左上角坐标和宽高，在 window-mini-size.local.txt 保存小窗缩放百分比。演示版的对应文件以 demo- 开头。退出后删除相应文件即可恢复默认位置或大小。不会记录显示器序列号。
 
-小窗鼠标穿透默认开启。正式版和演示版分别在 `config/window-mini-pass.local.txt` 和 `config/demo-mini-pass.local.txt` 保存这一开关。通过 Windows 自身的窗口样式让鼠标操作落到下方窗口，穿透功能本身不需要读取光标位置。
+小窗鼠标穿透默认开启。正式版和演示版分别在 `config/window-mini-pass.local.txt` 和 `config/demo-mini-pass.local.txt` 保存这一开关。通过 Windows 自身的窗口样式让鼠标操作落到下方窗口，穿透功能本身不需要读取光标位置。页面只向本机窗口发送「展开」按钮的边界和可视区尺寸，用于让按钮单独接收点击。这些尺寸不写入文件或发往网络。
 
 进游戏自动小窗的偏好保存在 config/window-auto-mini.local.txt，1 为开启（默认），0 为关闭。助手用本次运行内的递增序号区分对局，不需要账号、游戏对局编号或额外屏幕采集。出装图标来自已有的本机缓存。
 

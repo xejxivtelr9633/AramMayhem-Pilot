@@ -1,6 +1,6 @@
 # 第三方内容与授权边界
 
-[MITNC-1.0](LICENSE) 仅适用于本项目作者有权许可的源码、文档、规则和自绘标志。许可文本采用 [The Shop 发布的 MIT + NO CLAUDE 模板](https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE)，仅替换版权署名。遵守该许可的非排除方可以商用原创代码。第三方软件、统计、商标及游戏素材分别遵循原权利人的条款。使用本仓库的源代码、构建和运行发布检查均无需下载游戏数据。
+[MITNC-1.1](LICENSE) 仅适用于本项目作者有权许可的源码、文档、规则和自绘标志。许可文本采用 [The Shop 发布的 MIT + No Capture 模板](https://github.com/the-shop/mitnc/blob/8dea197056e82416279401cd7223d6ff8ad0f198/LICENSE)，仅替换版权署名。遵守该许可的非排除方可以商用原创代码。第三方软件、统计、商标及游戏素材分别遵循原权利人的条款。使用本仓库的源代码、构建和运行发布检查均无需下载游戏数据。
 
 ## 统计和出装
 

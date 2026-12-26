@@ -2,7 +2,7 @@
 
 ## 状态
 
-当前公开 EXE 未签名。自 v0.11.1 起，项目采用 [MITNC-1.0](LICENSE)。该许可对特定主体设有限制，不符合 [OSI 开源定义第 5 条](https://opensource.org/osd) 和 [SignPath Foundation 免费签名计划的许可条件](https://signpath.org/terms)。采用此许可的构建不使用该计划签名。历史发布物的签名状态以各版本文件为准。
+当前公开 EXE 未签名。自 v0.13.1 起，项目采用 [MITNC-1.1](LICENSE)。该许可对特定主体设有限制，不符合 [OSI 开源定义第 5 条](https://opensource.org/osd) 和 [SignPath Foundation 免费签名计划的许可条件](https://signpath.org/terms)。采用此许可的构建不使用该计划签名。历史发布物的签名状态以各版本文件为准。
 
 ## 维护与批准
 

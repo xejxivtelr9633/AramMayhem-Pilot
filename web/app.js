@@ -579,13 +579,37 @@ if (window.chrome?.webview?.postMessage) {
   const autoMini = $("auto-mini");
   const passMouse = $("mini-pass");
   let passing = false;
+  let anchorFrame = 0;
+  function placeExpand() {
+    if (!passing || !compact || anchorFrame) return;
+    anchorFrame = requestAnimationFrame(() => {
+      anchorFrame = 0;
+      if (!passing || !compact || document.hidden || mini.hidden) return;
+      const box = mini.getBoundingClientRect();
+      if (box.width && box.height) {
+        // Only report the visible button. The native host verifies and scales
+        // these edges against its own client area, including on HiDPI displays.
+        const edges = [innerWidth, innerHeight, box.left, box.top, box.right, box.bottom];
+        bridge.postMessage("mini-expand:" + edges.map(Math.round).join(","));
+      }
+    });
+  }
   function syncPass() {
     const active = compact && passing;
     document.body.classList.toggle("mouse-pass",active);
     $("mini-strip").inert = active;
-    if (active) toggleShade(false);
+    if (active) {
+      toggleShade(false);
+      placeExpand();
+    } else {
+      document.body.classList.remove("expand-mounted","expand-fallback");
+      $("mini-pass-note").textContent = "鼠标穿透";
+    }
     lastMini = "";
   }
+  window.addEventListener("resize",placeExpand);
+  document.addEventListener("visibilitychange",placeExpand);
+  new ResizeObserver(placeExpand).observe(mini);
   passMouse.onchange = () => bridge.postMessage(passMouse.checked ? "mini-pass-on" : "mini-pass-off");
   let supported = false, compact = false, lastMini = "", lastRoute = "";
   let autoMiniSupported = false, matchNumber;
@@ -801,6 +825,14 @@ if (window.chrome?.webview?.postMessage) {
     if (typeof data !== "string") return;
     if (data.startsWith("upgrade:")) {
       document.dispatchEvent(new CustomEvent("pilot-upgrade",{detail:data.slice(8)}));
+      return;
+    }
+    if (data === "expand-mounted" || data === "expand-fallback") {
+      if (!compact || !passing) return;
+      const mounted = data === "expand-mounted";
+      document.body.classList.toggle("expand-mounted",mounted);
+      document.body.classList.toggle("expand-fallback",!mounted);
+      $("mini-pass-note").textContent = mounted ? "鼠标穿透" : "点托盘展开";
       return;
     }
     const passPref = /^mini-pass-(on|off)(-temporary)?$/.exec(data);

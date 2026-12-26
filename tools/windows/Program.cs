@@ -100,6 +100,7 @@ namespace AramMayhem
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private readonly System.Windows.Forms.Timer activation = new System.Windows.Forms.Timer();
         private readonly MousePass mousePass = new MousePass();
+        private MiniExpand expandButton;
         private readonly NotifyIcon restoreIcon = new NotifyIcon();
         internal event Action ExpandRequested;
         private readonly Panel cover = new Panel();
@@ -208,9 +209,18 @@ namespace AramMayhem
         internal bool SetMousePass(bool enabled)
         {
             if (stopping || !IsHandleCreated) return false;
+            if (!enabled && expandButton != null) expandButton.Clear();
             bool ok = mousePass.Set(Handle, enabled, Opacity);
             restoreIcon.Visible = mousePass.Active;
             return ok;
+        }
+
+        internal bool PlaceExpandButton(string message)
+        {
+            if (stopping || !mousePass.Active || LayoutSettings.BeforeCompact.IsEmpty) return false;
+            if (expandButton == null || expandButton.IsDisposed)
+                expandButton = new MiniExpand(this, ShowMain);
+            return expandButton.Place(message);
         }
 
         private void CenterCover()
@@ -318,6 +328,7 @@ namespace AramMayhem
             if (!Program.SelfTest)
                 LayoutSettings.SaveMain(WindowState == FormWindowState.Normal ? Bounds : RestoreBounds);
             stopping = true;
+            if (expandButton != null) expandButton.Clear();
             lifetime.Cancel();
             activation.Stop();
             if (panel != null) panel.Dispose();
@@ -326,7 +337,13 @@ namespace AramMayhem
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { restoreIcon.Dispose(); activation.Dispose(); lifetime.Dispose(); }
+            if (disposing)
+            {
+                if (expandButton != null) expandButton.Dispose();
+                restoreIcon.Dispose();
+                activation.Dispose();
+                lifetime.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

@@ -66,7 +66,7 @@ namespace AramMayhem
             if (File.Exists(Database)) return true;
             if (Program.SelfTest) return false;
             const string details =
-                "原创代码采用 MITNC-1.0。除第 2 条所列的 Anthropic 等主体外，其他人可依约商用。\n" +
+                "原创代码采用 MITNC-1.1（MIT + No Capture）。未被第 2 条排除的使用者可依约商用。\n" +
                 "对局统计和游戏图标需单独下载，适用各自的授权条件。准备完成后可离线使用。\n\n" +
                 "统计取自 github.com/czgreat/aramhex-data（CC BY-NC 4.0，" +
                 "仅限非商业使用），在本机筛选、合并并生成索引。\n" +
