@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -36,6 +37,71 @@ internal static class MiniExpandTest
             box.Location, new Point(box.Right - 1, box.Bottom - 1),
             new Point(x - box.Width * 2, y), new Point(x, y + box.Height * 3)
         }) Require(WindowFromPoint(p) == background, "blocked underlying window at " + p);
+    }
+
+    static void CheckEditor()
+    {
+        string profile = Path.GetDirectoryName(Application.ExecutablePath);
+        var layout = new WindowLayout(profile, false);
+        using (var host = new Form())
+        {
+            host.AutoScaleMode = AutoScaleMode.None;
+            host.StartPosition = FormStartPosition.Manual;
+            host.Bounds = new Rectangle(15, 25, 508, 410);
+            host.Show();
+            var main = host.Bounds;
+            layout.SaveMain(main);
+            int saves = 0;
+            Action<bool> changed = delegate(bool ok) { Require(ok, "editor save"); saves++; };
+            using (var edit = new MiniLayoutEditor(host, layout, changed))
+            {
+                edit.Show(host);
+                Application.DoEvents();
+                Require(host.Visible && edit.Visible && edit.Owner == host && host.Bounds == main, "simultaneous windows");
+                Require(edit.FormBorderStyle == FormBorderStyle.Sizable &&
+                    (GetWindowLongW(edit.Handle,-20) & 0x20) == 0, "editor must receive drags");
+                Require(edit.Bounds.Right == Screen.FromControl(host).WorkingArea.Right && saves == 0, "first preview");
+                edit.Bounds = new Rectangle(82,134,472,229);
+                var manual = edit.Bounds;
+                // Raise the native form's drag-finished event without any real input.
+                typeof(Form).GetMethod("OnResizeEnd", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic).Invoke(edit, new object[]{EventArgs.Empty});
+                Require(saves == 1 && layout.Mini == manual, "save on release");
+                Require(new WindowLayout(profile, false).Mini == manual, "save before closing");
+                if (Environment.GetEnvironmentVariable("PILOT_COMPONENT_SHOTS") == "1")
+                    using (var b = new Bitmap(edit.Width, edit.Height))
+                    {
+                        edit.DrawToBitmap(b, new Rectangle(Point.Empty, edit.Size));
+                        b.Save(Path.Combine(".build","mini-layout-preview.png"),System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                edit.Close();
+                Require(saves == 1 && host.Bounds == main && layout.Saved() == main, "no duplicate save");
+            }
+            var next = new WindowLayout(profile, false);
+            using (var edit = new MiniLayoutEditor(host, next, changed))
+            {
+                edit.Show(host);
+                Application.DoEvents();
+                Require(edit.Bounds == layout.Mini, "second preview uses the saved rectangle");
+                using (var compact = new Form())
+                {
+                    compact.Show();
+                    MiniPlacement.Apply(compact, host, next, false);
+                    Require(compact.Bounds == edit.Bounds, "preview matches compact host exactly");
+                    MiniPlacement.Apply(compact, host, next, true);
+                    Require(compact.Bounds.Right == Screen.FromControl(host).WorkingArea.Right, "safe placement");
+                    MiniPlacement.Apply(compact, host, next, false);
+                    Require(compact.Bounds == edit.Bounds, "return to hand-sized mini");
+                }
+                edit.RestoreDefault();
+                Require(next.Mini.IsEmpty && saves == 2 && edit.Bounds.Right ==
+                    Screen.FromControl(host).WorkingArea.Right, "restore default preview");
+                edit.Bounds = new Rectangle(45, 50, 422, 220);
+                var final = edit.Bounds;
+                edit.Close();
+                Require(saves == 3 && new WindowLayout(profile, false).Mini == final, "save on close");
+            }
+        }
     }
 
     static void Check()
@@ -98,6 +164,7 @@ internal static class MiniExpandTest
             Require(actions == 0, "unexpected expansion without input");
         }
         CardScoresTest.Check();
+        CheckEditor();
         Application.ExitThread();
     }
 

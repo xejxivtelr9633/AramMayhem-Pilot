@@ -65,6 +65,8 @@ internal static class CardScoresTest
         IntPtr target;
         string valid = "1 0,-1600,-350,235,51,0,0,0 3,-805,-350,235,51,100,1000,7";
         var parsed = CardScore.Parse(valid, out target);
+        Require(CardScore.Parse("1 0,620,816,341,66,83,549,1 2,1601,816,340,53,73,537,0", out target) != null,
+            "aligned inner rails or shortened row rejected");
         Require(target.ToInt64() == 1 && parsed[0].RateText == "0.0%" &&
             parsed[1] == null && parsed[2] == null && parsed[3].RateText == "100.0%" &&
             parsed[3].Best && parsed[3].RateLabel == "全体胜率 · 小样本", "wire format");
@@ -87,12 +89,12 @@ internal static class CardScoresTest
             game.Show();
             host.Show();
             Application.DoEvents();
-            foreach (int h in new[] { 28, 34, 51, 68, 102 })
+            foreach (int h in new[] { 26, 28, 34, 51, 53, 66, 68, 102 })
             foreach (int f in new[] { 0, 1, 2, 6, 7 })
             {
                 var item = new CardScore { Flags = f, Value = f == 1 ? 86 : 73,
                     Rate = f == 0 ? -1 : f == 7 ? 1000 : 547,
-                    Box = new Rectangle(180, 130, (int)Math.Round(h * 4.62), h) };
+                    Box = new Rectangle(180, 130, h == 53 ? 340 : h == 66 ? 341 : (int)Math.Round(h * 4.62), h) };
                 CheckPaint(item, game.Handle);
                 if (f == 0) Require(item.RateText == "暂无", "missing data");
             }

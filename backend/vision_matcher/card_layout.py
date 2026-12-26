@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
+from math import ceil
 
 import cv2
 import numpy as np
@@ -29,6 +30,40 @@ class Face:
     top: float
     height: float
     hidden: bool = False
+    rails: tuple[int, int] | None = None
+
+    def measure_rails(self, band: np.ndarray) -> Face:
+        """Resolve both inner edges in native pixels, above the label and below the waist."""
+        if self.hidden:
+            return self
+        h = self.height
+        y1, y2 = round(self.top + 0.763 * h), round(self.top + 0.810 * h)
+        # The contour used to find glyphs is downsampled, and a partly covered
+        # row can be reconstructed from a single pitch. Neither is precise enough
+        # for aligning a border. Sample only two narrow strips of the same frame.
+        near, far = round(0.222 * h), round(0.325 * h)
+        cx = round(self.x)
+        if y1 < 0 or y2 > len(band) or cx < far or cx + far > band.shape[1]:
+            return self
+        step = max(1, round(h / 360))
+        edges = []
+        for side in (-1, 1):
+            a, b = sorted((cx + side * near, cx + side * far))
+            strip = band[y1:y2, a:b]
+            if strip.ndim == 3:
+                strip = cv2.cvtColor(strip, cv2.COLOR_BGR2GRAY)
+            # A local rise survives highlights on a hovered card. A median
+            # rejects sparkles and the thin ends of an occasional long line.
+            profile = np.median(strip, axis=0)[::side]
+            rising = (profile[step:] >= 70) & (profile[step:] - profile[:-step] >= 27)
+            transitions = np.flatnonzero(rising)
+            if not transitions.size:
+                return self
+            edges.append(cx + side * (near + step + int(transitions[0])))
+        left, right = edges
+        if not 0.50 * h <= right - left <= 0.60 * h or abs(left + right - 2 * cx) > 0.07 * h:
+            return self
+        return replace(self, rails=(left, right))
 
     def blocked_by(self, cover) -> bool:
         """Only count our verified panel over the glyph or title, not the trim."""
@@ -243,13 +278,23 @@ def _tracked_four(gray, scale, faces, previous, cover):
     return []
 
 
-def locate(band: np.ndarray, display_height: int, *, cover=None, previous=()) -> list[Face]:
+def locate(
+    band: np.ndarray, display_height: int, *, cover=None, previous=(), labels=()
+) -> list[Face]:
     """Only accept a geometrically consistent row. Positions scale with height."""
     if not band.size or display_height < 240:
         return []
     scale = min(1.0, 480 / display_height)
     small = cv2.resize(band, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
     gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
+    # A bright horizontal outline near both rails can split the downsampled
+    # dark contour in two. Exclude only the last label footprints here. Never
+    # change the actual capture, glyphs, titles or the native rail samples.
+    for x, y, w, h in labels:
+        left, top = max(0, int(x * scale)), max(0, int(y * scale))
+        right, bottom = ceil((x + w) * scale), ceil((y + h) * scale)
+        if right > left and bottom > top:
+            gray[top:bottom, left:right] = 18
     faces = _faces(gray, scale, round(display_height * scale))
     # Keep a repeatable crop while the same panel covers an outer card.
     panel_row = []

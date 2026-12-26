@@ -6,12 +6,15 @@ import threading
 import time
 
 import cv2
+import numpy as np
 import pytest
 
 from backend.main import load_settings
 from backend.models.schemas import PlaystyleChoice
 from backend.runtime import Runtime, Services
 from backend.vision_matcher.card_layout import Face, locate, offer_band
+from backend.vision_matcher.card_watcher import CardWatcher
+from backend.vision_matcher.icon_indexer import IconIndex
 from backend.vision_matcher.roi_locator import ROIProfile
 from backend.vision_matcher.score_overlay import (
     Anchor,
@@ -20,6 +23,7 @@ from backend.vision_matcher.score_overlay import (
     locate_scores,
     score_line,
 )
+from backend.vision_matcher.template_matcher import TemplateMatcher
 from backend.vision_matcher.window_guard import Rect, View
 from tests.test_card_recognition import KEYS, crop, scene
 
@@ -47,21 +51,25 @@ def test_scores_fit_lower_face_and_do_not_break_detection(db, count, w, h, scale
     matrix = cv2.getRotationMatrix2D((960, 540), 0, ratio)
     matrix[:, 2] += [w / 2 - 960 + dx, h / 2 - 540 + dy]
     pixels = crop(cv2.warpAffine(scene(db, keys), matrix, (w, h)))
-    faces = locate(pixels, h)
+    faces = [f.measure_rails(pixels) for f in locate(pixels, h)]
     assert len(faces) == count
+    assert all(f.rails for f in faces)
     row = locate_scores(GAME, monitor, band, faces, [], [[key] for key in keys], 10.0)
+    assert len({(a.top, a.height) for a in row.slots}) == 1
     for i, (box, key) in enumerate(zip(row.slots, keys, strict=True)):
         assert box.key == key
         # Derive reference bounds from the test scene, not detected coordinates.
         mid = -w / 2 + dx + (i - (count - 1) / 2) * 368 * ratio
         top = -64 + h / 2 + dy - 324 * ratio
         assert abs(box.left + box.width / 2 - mid) < 5
-        assert mid - 138 * ratio < box.left < box.left + box.width < mid + 138 * ratio
+        for gap in (box.left - (mid - 138 * ratio), mid + 138 * ratio - box.left - box.width):
+            assert -1 <= gap <= 2 + 0.004 * 480 * ratio
         assert top + 0.79 * 480 * ratio < box.top
         assert box.top + box.height < top + 0.97 * 480 * ratio
         x, y = box.left - band["left"], box.top - band["top"]
-        cv2.rectangle(pixels, (x, y), (x + box.width, y + box.height), (56, 59, 13), -1)
-        cv2.rectangle(pixels, (x, y), (x + box.width, y + box.height), (211, 248, 106), 2)
+        end = (x + box.width - 1, y + box.height - 1)
+        cv2.rectangle(pixels, (x, y), end, (211, 248, 106), -1)
+        cv2.rectangle(pixels, (x + 2, y + 2), (end[0] - 2, end[1] - 2), (56, 59, 13), -1)
         cv2.putText(
             pixels,
             "85     53.2%",
@@ -71,9 +79,71 @@ def test_scores_fit_lower_face_and_do_not_break_detection(db, count, w, h, scale
             (240, 250, 250),
             2,
         )
-    again = locate(pixels, h)
+    again = locate(pixels, h, labels=row.footprints(band))
     assert len(again) == count
     assert all(abs(a.x - b.x) < 4 for a, b in zip(again, faces, strict=True))
+
+
+@pytest.mark.parametrize("count", [3, 4])
+def test_lower_rails_correct_pitch_error_and_ignore_glare(count):
+    monitor = dict(DISPLAY, width=2560, height=1440)
+    band = offer_band(monitor)
+    pixels = np.full((band["height"], band["width"], 4), 18, np.uint8)
+    faces, centers = [], []
+    for i in range(count):
+        center = int(1280 + (i - (count - 1) / 2) * 490)
+        centers.append(center)
+        x = center - band["left"]
+        y = 288 - band["top"]
+        # Narrow lower rails, wide middle, a hover glow and a stray glint.
+        pixels[y : y + 640, x - 214 : x + 214] = 155
+        pixels[y : y + 640, x - 172 : x + 173] = 39 + i * 8
+        pixels[y + 180 : y + 450, x - 183 : x + 184] = 18
+        pixels[y + 495 : y + 498, x - 210 : x + 210] = 255
+        faces.append(Face(x + 12 - 8 * i, y + 9, 630).measure_rails(pixels))
+    row = locate_scores(GAME, monitor, band, faces, [], [[key] for key in KEYS[:count]], 1)
+    for box, center in zip(row.slots, centers, strict=True):
+        assert box.left == center - 170
+        assert box.left + box.width == center + 171
+        assert box.top + box.height <= 886
+
+
+@pytest.mark.parametrize("ratio", [0.5, 0.75, 1, 1.5])
+def test_bright_lower_trim_and_panel_corner_keep_a_common_baseline(ratio):
+    monitor = dict(DISPLAY, width=round(2560 * ratio), height=round(1440 * ratio))
+    band = offer_band(monitor)
+    # The bloom has cut 40 px off the measured face and the panel hides one rail.
+    faces = []
+    for i, x in enumerate((790, 1280, 1770)):
+        cx = x * ratio - band["left"]
+        rails = (round(cx - 172 * ratio), round(cx + 173 * ratio)) if i else None
+        faces.append(Face(cx, 288 * ratio - band["top"], 600 * ratio, rails=rails))
+    panel = View("panel", 11, Rect(0, 0, round(693 * ratio), round(834 * ratio)))
+    row = locate_scores(panel, monitor, band, faces, [], [["a"], ["b"], ["c"]], 1)
+    assert all(row.slots) and len({(a.top, a.height) for a in row.slots}) == 1
+    first = row.slots[0]
+    assert panel.panel.bottom < first.top < first.top + first.height <= 892 * ratio + 1
+    assert abs(first.left + first.width / 2 - 790 * ratio) <= 1
+
+
+def test_score_exclusion_is_single_frame_and_never_edits_the_capture(db):
+    band = offer_band(DISPLAY)
+    pixels = crop(scene(db))
+    watcher = CardWatcher(TemplateMatcher(IconIndex.load(db)))
+    for _ in range(2):
+        watcher.process_band(pixels, 1080)
+    assert len(watcher.visible_row) == 4 and all(f.rails for f in watcher.visible_row)
+    row = locate_scores(GAME, DISPLAY, band, watcher.visible_row, [], [[key] for key in KEYS], 1)
+    watcher.labels = row.footprints(band)
+    for x, y, w, h in watcher.labels:
+        pixels[y : y + h, x : x + w] = 245
+    before = pixels.copy()
+    hits = watcher.process_band(pixels, 1080)
+    assert [hit.id for hit in hits] == list(KEYS)
+    assert not watcher.labels and np.array_equal(before, pixels)
+    watcher.labels = row.footprints(band)
+    watcher.reset(keep_layout=True)
+    assert not watcher.labels
 
 
 def test_slot_identity_occlusion_and_calibrated_fallback():
@@ -95,6 +165,10 @@ def test_slot_identity_occlusion_and_calibrated_fallback():
     small = View("panel", 11, Rect(0, 0, first.left + 20, first.top + 4))
     adjusted = locate_scores(small, DISPLAY, band, faces, [], groups, 1)
     assert adjusted.slots[0].top >= small.panel.bottom
+    assert len({(box.top, box.height) for box in adjusted.slots}) == 1
+    assert [(a.left, a.width) for a in adjusted.slots] == [(a.left, a.width) for a in actual.slots]
+    grazing = View("panel", 11, Rect(0, 0, first.left + 10, 820))
+    assert locate_scores(grazing, DISPLAY, band, faces, [], groups, 1).slots[0] is None
     covered = View("panel", 11, Rect(0, 0, 720, 820))
     partial = locate_scores(covered, DISPLAY, band, faces, [], groups, 1)
     assert partial.slots[0] is None and partial.slots[1:] == actual.slots[1:]

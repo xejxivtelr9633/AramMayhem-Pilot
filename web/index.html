@@ -22,6 +22,10 @@
         <img src="/web/mark.svg" width="36" height="36" alt="">
         <h1>海克斯大乱斗<span class="brand-extra">战术助手</span></h1>
         <span id="version" class="version"></span>
+        <button id="adjust-mini" type="button" class="button flex items-center justify-center"
+                aria-pressed="false" title="在桌面调整小窗位置和大小" hidden>
+          <span data-icon="move"></span><span id="adjust-mini-text">调整小窗</span>
+        </button>
       </div>
       <div class="flex flex-wrap items-center gap-3 controls">
         <div class="connection flex items-center gap-4" role="status">
@@ -43,7 +47,7 @@
         <b id="mini-title"></b>
         <span id="mini-pass-note">鼠标穿透</span>
         <button id="mini" class="button flex items-center justify-center gap-2" type="button"
-                aria-pressed="false" title="将推荐缩到屏幕右上角" hidden>
+                aria-pressed="false" title="切换到小窗" hidden>
           <span data-icon="compact"></span><span id="mini-label">小窗</span>
         </button>
         <button id="mini-opacity" type="button" class="button" aria-label="调整小窗大小与不透明度"
@@ -224,7 +228,7 @@
     </div>
     <section id="client-section" aria-label="客户端设置">
       <label id="auto-mini-setting" class="setting-switch" hidden>
-        <span><b>进游戏自动小窗</b><small>每局开始时切到右上角，显示六件出装。选人和结算用主窗口，局内可随时展开。</small></span>
+        <span><b>进游戏自动小窗</b><small>每局开始时切到上次调整的位置，显示六件出装。首次使用在右上角，局内可随时展开。</small></span>
         <input id="auto-mini" type="checkbox" role="switch">
       </label>
       <label id="mini-pass-setting" class="setting-switch" hidden>
@@ -238,7 +242,12 @@
         </div>
         <input type="range" id="mini-size-range" min="80" max="150" value="100" step="5"
                aria-describedby="mini-size-hint">
-        <small id="mini-size-hint">100% 随屏幕高度自动适配。松手即保存，只调整右上角小窗。主窗口会记住上次的位置和大小。</small>
+        <small id="mini-size-hint">100% 随屏幕高度自动适配。松手即保存，小窗和主窗口分别记忆。</small>
+        <div id="mini-layout-controls" hidden>
+          <button id="mini-layout-edit" type="button" aria-pressed="false">调整位置和大小</button>
+          <button id="mini-layout-reset" type="button">恢复右上角</button>
+        </div>
+        <small id="mini-layout-note" role="status" hidden></small>
       </div>
       <label id="avoid-four-setting" class="setting-switch" hidden>
         <span><b>四选一自动避让</b><small>识别到助手挡住卡片时，临时切到右上角小窗。选完恢复。手动展开后本轮不再收起。</small></span>

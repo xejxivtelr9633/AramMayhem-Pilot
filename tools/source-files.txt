@@ -121,6 +121,7 @@ tools/windows/CardScores.cs
 tools/windows/DataSetup.cs
 tools/windows/DesktopUpdate.cs
 tools/windows/MiniExpand.cs
+tools/windows/MiniLayoutEditor.cs
 tools/windows/MousePass.cs
 tools/windows/Panel.cs
 tools/windows/PilotServer.cs

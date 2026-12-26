@@ -93,6 +93,10 @@ async def component():
                 if (data.startsWith("opacity-preview-")) return;
                 if (data === "opacity-status") return this.listener({data:"opacity-100"});
                 if (data === "mini-size-status") return this.listener({data:"mini-size-100"});
+                if (data === "mini-layout-status" || data === "mini-layout-reset")
+                  return this.listener({data:"mini-layout-closed-default"});
+                if (data === "mini-layout-edit") return this.listener({data:"mini-layout-open-default"});
+                if (data === "mini-layout-done") return this.listener({data:"mini-layout-closed-custom"});
                 if (data === "avoid-four-status") return this.listener({data:"avoid-four-on"});
                 if (data === "auto-mini-status") return this.listener({data:"auto-mini-on"});
                 if (data === "auto-mini-on" || data === "auto-mini-off")
@@ -208,6 +212,64 @@ async def test_compact_scale_only_commits_on_release_and_stays_separate(componen
     await page.evaluate("chrome.webview.listener({data:'mini-size-151'})")
     assert await page.input_value("#mini-size-range") == "150"
     assert await page.evaluate("sent.length") == 0
+
+
+async def test_mini_layout_preview_stays_in_main_and_defers_game_entry(component):
+    page = component
+    await page.evaluate("""() => {
+        window.hostEvent=data=>chrome.webview.listener({data});
+        hostEvent('mini-pass-on');
+        $('version').textContent='数据 16.24';
+        windowMessages.length=0;
+    }""")
+    assert await page.is_visible("#adjust-mini") and await page.is_hidden("#mini-strip")
+    for width in [320, 390, 416, 568, 960, 1366]:
+        await page.set_viewport_size({"width": width, "height": 832})
+        assert await page.evaluate("""() => {
+            const b=$('adjust-mini').getBoundingClientRect();
+            return b.right<=innerWidth && b.left>=0 && b.width>60 &&
+              document.querySelector('.topbar').scrollWidth<=innerWidth;
+        }""")
+        if os.getenv("PILOT_COMPONENT_SHOTS") and width in (390, 568, 1366):
+            await page.locator(".topbar").screenshot(path=ROOT / ".build" / f"layout-{width}.png")
+    await page.evaluate("$('adjust-mini').onclick()")
+    assert await page.evaluate("windowMessages.at(-1)") == "mini-layout-edit"
+    assert await page.get_attribute("#adjust-mini", "aria-pressed") == "true"
+    assert await page.inner_text("#adjust-mini") == "完成调整"
+    await page.evaluate("""() => {
+        state.phase='IN_GAME'; state.match_number=17;
+        state.champion={id:"157",name:"亚索"};
+        state.build={champion:state.champion,slots:[],threat:{ratio_ad:.6}};
+        state.selected=[null,null,null,null];
+        state.vision={enabled:true,status:"active",four_cards:"blocked"};
+        document.dispatchEvent(new CustomEvent('pilot-state',{detail:state}));
+        hostEvent("mini-layout-open-custom");
+    }""")
+    assert await page.is_hidden("#mini-strip")
+    assert await page.evaluate("!windowMessages.some(m=>m==='game-start'||m==='four-blocked')")
+    await page.evaluate("$('adjust-mini').onclick()")
+    assert await page.is_visible("#mini-strip") and await page.is_hidden("#adjust-mini")
+    assert await page.evaluate("windowMessages.filter(m=>m==='game-start').length===1")
+    assert await page.evaluate("windowMessages.includes('mini-layout-done')")
+    assert await page.evaluate("windowMessages.includes('four-blocked')")
+    await page.evaluate("""() => {
+        state.vision.four_cards='none';
+        hostEvent("mini-off");
+        $('settings').onclick();
+    }""")
+    assert await page.is_visible("#mini-layout-edit")
+    assert "手动调整" in await page.inner_text("#mini-size-hint")
+    assert await page.is_checked("#mini-pass")
+    await page.evaluate("$('mini-layout-reset').onclick()")
+    assert await page.evaluate("windowMessages.at(-1)") == "mini-layout-reset"
+    assert "自动适配" in await page.inner_text("#mini-size-hint")
+    await page.evaluate("$('mini-layout-edit').onclick()")
+    assert "松手自动保存" in await page.inner_text("#mini-layout-note")
+    await page.evaluate("hostEvent('mini-layout-open-custom-temporary')")
+    assert "仅本次生效" in await page.inner_text("#mini-layout-note")
+    await page.evaluate("hostEvent('mini-layout-closed-custom-temporary')")
+    assert "仅本次生效" in await page.evaluate("historyLog.at(-1)")
+    assert await page.evaluate("sent.length===0 && $('coach-settings').open")
 
 
 async def test_mouse_pass_follows_native_state_including_temporary_mini(component):

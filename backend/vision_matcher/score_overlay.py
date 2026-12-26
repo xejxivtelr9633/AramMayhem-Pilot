@@ -10,6 +10,7 @@ import asyncio
 import math
 import time
 from decimal import ROUND_HALF_UP, Decimal
+from statistics import median
 from typing import NamedTuple
 
 
@@ -25,6 +26,11 @@ class CardRow(NamedTuple):
     game: int
     captured: float
     slots: tuple[Anchor | None, ...]
+
+    def footprints(self, band):
+        return tuple(
+            (a.left - band["left"], a.top - band["top"], a.width, a.height) for a in self.slots if a
+        )
 
 
 def _calibrated_faces(boxes):
@@ -52,34 +58,55 @@ def locate_scores(view, monitor, band, faces, boxes, groups, captured) -> CardRo
         centers = _calibrated_faces(boxes)
     if len(centers) != len(groups):
         return None
-    slots: list[Anchor | None] = [None] * len(groups)
+    valid = [
+        face
+        for face in centers
+        if face and 0.28 * monitor["height"] <= face[2] <= 0.61 * monitor["height"]
+    ]
+    if not valid:
+        return None
+    h = median(face[2] for face in valid)
+    # A brilliant bottom trim can shorten every dark contour in the row.
+    # Cross-check against the native centre-to-centre pitch, skipping covered
+    # slots but preserving their indices. Never use modelled centres as proof.
+    rails = {i: f.rails for i, f in enumerate(faces) if f.rails and not f.hidden}
+    if len(rails) > 1:
+        first, last = min(rails), max(rails)
+        pitch = (sum(rails[last]) - sum(rails[first])) / (2 * (last - first))
+        projected = pitch * 640 / 490
+        if 1.035 * h < projected < 1.10 * h:
+            h = projected
+    # End where the two straight rails turn into bevels. A single baseline
+    # avoids stair steps from differing highlights or a reconstructed slot.
+    bottom = round(median(top for _, top, _ in valid) + 0.924 * h)
+    height = max(28, round(0.103 * h))
+    y = bottom - height
+    inset = max(1, round(0.003 * h))
+    measured = [right - left for left, right in rails.values()]
+    fallback = median(measured) if measured else h * 345 / 640
+    positions = {}
     for i, (face, choices) in enumerate(zip(centers, groups, strict=True)):
-        if not face or len(choices) != 1:
+        if face not in valid or len(choices) != 1:
             continue
-        x, top, h = face
-        if not 0.28 * monitor["height"] <= h <= 0.61 * monitor["height"]:
-            continue
-        # Around 86% down the outer card, above its bottom trim and reroll.
-        # No part touches the icon, title, category or upper description area.
-        w, height = round(0.49 * h), max(28, round(0.106 * h))
-        left, y = round(x - w / 2), round(top + 0.888 * h - height / 2)
+        if i in rails:
+            left, right = (band["left"] + edge for edge in rails[i])
+        else:
+            left, right = round(face[0] - fallback / 2), round(face[0] + fallback / 2)
+        positions[i] = (left + inset, right - left - 2 * inset)
+    # If a panel just grazes a corner, move the entire row together and
+    # shorten it vertically if necessary. Never crop or shift just one side.
+    low = bottom + math.ceil(0.013 * h)
+    for left, w in positions.values():
         region = {"left": left, "top": y, "width": w, "height": height}
-        if cover := view.cover(region):
-            # A panel can clip just a corner of an otherwise readable card.
-            # Stay within the dark face and never draw on top of the panel.
-            gap = max(2, round(0.006 * h))
-            if cover.bottom + gap <= 0.023 * h:
-                y += cover.bottom + gap
-            elif cover.right + gap <= 0.20 * w:
-                left += cover.right + gap
-                w -= cover.right + gap
-            elif w - cover.left + gap <= 0.20 * w:
-                w = cover.left - gap
-            else:
-                continue
-            region = {"left": left, "top": y, "width": w, "height": height}
+        if (cover := view.cover(region)) and cover.top == 0:
+            start = y + cover.bottom + inset
+            if low - start >= max(26, round(0.078 * h)):
+                y, height = start, min(height, low - start)
+    slots: list[Anchor | None] = [None] * len(groups)
+    for i, (left, w) in positions.items():
+        region = {"left": left, "top": y, "width": w, "height": height}
         if (
-            w < 3.5 * height
+            not 3.5 * height <= w <= 7.5 * height
             or left < monitor["left"]
             or y < monitor["top"]
             or left + w > monitor["left"] + monitor["width"]
@@ -88,7 +115,7 @@ def locate_scores(view, monitor, band, faces, boxes, groups, captured) -> CardRo
             or view.cover(region)
         ):
             continue
-        slots[i] = Anchor(choices[0], left, y, w, height)
+        slots[i] = Anchor(groups[i][0], left, y, w, height)
     return CardRow(view.game, captured, tuple(slots)) if any(slots) else None
 
 

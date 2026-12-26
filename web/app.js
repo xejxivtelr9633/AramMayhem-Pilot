@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const paths = {
+  move: '<path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
   contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
   compact: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="7" width="6" height="5" rx=".5" fill="currentColor"/>',
   pin: '<path d="m15 3 6 6-2 2-1-1-5 5 1 3-1 1-8-8 1-1 3 1 5-5-1-1zM9 15l-6 6"/>',
@@ -578,6 +579,15 @@ if (window.chrome?.webview?.postMessage) {
   const mini = $("mini");
   const autoMini = $("auto-mini");
   const passMouse = $("mini-pass");
+  const adjust = $("adjust-mini"), layoutEdit = $("mini-layout-edit");
+  let editing = false, layoutSupported = false;
+  adjust.onclick = layoutEdit.onclick = () => {
+    if (layoutSupported && !compact)
+      bridge.postMessage(editing ? "mini-layout-done" : "mini-layout-edit");
+  };
+  $("mini-layout-reset").onclick = () => {
+    if (layoutSupported && !compact) bridge.postMessage("mini-layout-reset");
+  };
   let passing = false;
   let anchorFrame = 0;
   function placeExpand() {
@@ -622,7 +632,7 @@ if (window.chrome?.webview?.postMessage) {
     if (!Number.isInteger(next) || next === matchNumber) return;
     // Do not interrupt configuration or calibration. A game can end while
     // the dialog remains open, in which case the pending start is discarded.
-    if (next && document.querySelector("dialog[open]")) return;
+    if (next && (editing || document.querySelector("dialog[open]"))) return;
     const previous = matchNumber;
     matchNumber = next;
     lastRow = "";
@@ -640,7 +650,7 @@ if (window.chrome?.webview?.postMessage) {
     let command = "four-end";
     if (enabled && (v.four_cards === "blocked" || v.four_cards === "visible")) {
       const canMove = (v.status === "active" || v.status === "panel") &&
-        !document.hidden && !document.querySelector("dialog[open]");
+        !editing && !document.hidden && !document.querySelector("dialog[open]");
       command = canMove && v.four_cards === "blocked" ? "four-blocked" : "four-visible";
     }
     if (command === lastRow) return;
@@ -655,6 +665,8 @@ if (window.chrome?.webview?.postMessage) {
   const shade = $("mini-opacity"), quickShade = $("quick-opacity");
   let opacitySupported = false, sizeSupported = false;
   function showWindowControls() {
+    adjust.hidden = compact || !layoutSupported;
+    $("mini-layout-controls").hidden = !layoutSupported;
     shade.hidden = !compact || !(opacitySupported || sizeSupported);
     $("window-mini-size").hidden = $("quick-mini-size").hidden = !sizeSupported;
     $("window-opacity").hidden = $("quick-shade").hidden = !opacitySupported;
@@ -865,6 +877,34 @@ if (window.chrome?.webview?.postMessage) {
       syncFourCards();
       return;
     }
+    if (data === "mini-layout-unavailable") {
+      toast("暂时无法打开小窗预览，请重新尝试");
+      return;
+    }
+    const layout = /^mini-layout-(open|closed)-(custom|default)(-temporary)?$/.exec(data);
+    if (layout) {
+      const wasEditing = editing;
+      layoutSupported = true;
+      editing = layout[1] === "open";
+      const custom = layout[2] === "custom";
+      adjust.setAttribute("aria-pressed",String(editing));
+      layoutEdit.setAttribute("aria-pressed",String(editing));
+      adjust.title = editing ? "关闭小窗预览，保留调整" : "在桌面调整小窗位置和大小";
+      $("adjust-mini-text").textContent = editing ? "完成调整" : "调整小窗";
+      layoutEdit.textContent = editing ? "完成调整" : "调整位置和大小";
+      $("mini-size-reset").textContent = custom ? "恢复手调大小" : "恢复默认大小";
+      $("mini-size-hint").textContent = custom ?
+        "100% 为上次手动调整的尺寸。滑块按比例缩放，保持小窗右上角位置。" :
+        "100% 随屏幕高度自动适配。松手即保存，小窗和主窗口分别记忆。";
+      const error = "配置目录不可写，小窗布局仅本次生效";
+      $("mini-layout-note").classList.toggle("error",!!layout[3]);
+      setNotice("mini-layout-note",layout[3] ? error : editing ?
+        "拖动预览窗标题栏移动，拖边框或四角缩放。松手自动保存。" : "");
+      if (layout[3] && !editing) toast(error);
+      showWindowControls();
+      if (wasEditing && !editing) { syncGameWindow(); syncFourCards(); }
+      return;
+    }
     const size = /^mini-size-([89][05]|1[0-4][05]|150)(-temporary)?$/.exec(data);
     if (size) {
       sizeSupported = true;
@@ -899,7 +939,7 @@ if (window.chrome?.webview?.postMessage) {
       document.body.classList.toggle("compact",compact);
       mini.setAttribute("aria-pressed",String(compact));
       mini.title = avoiding ? "恢复主窗口，本轮不再自动收起" :
-        compact ? "恢复完整面板" : "将推荐缩到屏幕右上角";
+        compact ? "恢复完整面板" : "切换到小窗";
       $("mini-label").textContent = compact ? "展开" : "小窗";
       lastMini = "";
       presentSmallWindow();
@@ -922,6 +962,7 @@ if (window.chrome?.webview?.postMessage) {
   bridge.postMessage("pin-status");
   bridge.postMessage("mini-status");
   bridge.postMessage("mini-size-status");
+  bridge.postMessage("mini-layout-status");
   bridge.postMessage("auto-mini-status");
   bridge.postMessage("mini-pass-status");
   bridge.postMessage("avoid-four-status");

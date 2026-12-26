@@ -28,7 +28,7 @@
 
 单文件版保存在本机用户目录 %LOCALAPPDATA%\AramMayhem-Pilot 内。config 保存设置、窗口状态和校准，data 保存本地数据，records 保存选项记录，versions 是程序文件，WebView 是浏览器控件缓存。便携版一般使用解压目录，源码版默认使用项目目录。WebView 缓存在用户目录。
 
-正式版在 %LOCALAPPDATA%\AramMayhem-Pilot\config 的 window-bounds.local.txt 保存主窗口左上角坐标和宽高，在 window-mini-size.local.txt 保存小窗缩放百分比。演示版的对应文件以 demo- 开头。退出后删除相应文件即可恢复默认位置或大小。不会记录显示器序列号。
+正式版在 `%LOCALAPPDATA%\AramMayhem-Pilot\config` 的 `window-bounds.local.txt` 保存主窗口左上角坐标和宽高。默认小窗缩放百分比保存在 `window-mini-size.local.txt`。手动调整小窗后，`window-mini-bounds.local.txt` 单独保存小窗的左上角坐标、宽高及相对缩放比例。布局仅在本机使用，不记录显示器序列号。点击「恢复右上角」即可清除小窗的自定义布局。演示版使用 `demo-` 前缀。
 
 小窗鼠标穿透默认开启。正式版和演示版分别在 `config/window-mini-pass.local.txt` 和 `config/demo-mini-pass.local.txt` 保存这一开关。通过 Windows 自身的窗口样式让鼠标操作落到下方窗口，穿透功能本身不需要读取光标位置。页面只向本机窗口发送「展开」按钮的边界和可视区尺寸，用于让按钮单独接收点击。这些尺寸不写入文件或发往网络。
 

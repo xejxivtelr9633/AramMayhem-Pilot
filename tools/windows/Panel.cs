@@ -25,37 +25,87 @@ namespace AramMayhem
             private bool maximize;
             private readonly WebView2 view;
             private double zoom;
+            private MiniLayoutEditor editor;
+            private bool temporary;
+            private Rectangle dragStart;
 
             internal CompactWindow(WebView2 control)
             {
                 view = control;
+                view.Disposed += delegate { if (editor != null && !editor.IsDisposed) editor.Close(); };
             }
 
-            private static double Dpi(Form host)
+            private void Arrange(MainWindow host)
             {
-                using (Graphics graphics = host.CreateGraphics()) return graphics.DpiX / 96.0;
+                view.ZoomFactor = MiniPlacement.Apply(host, host, host.LayoutSettings, mode.SafeCorner);
             }
 
-            private void Arrange(MainWindow host, bool entering)
+            private void Report(MainWindow host, CoreWebView2 browser)
             {
-                Screen display = Screen.FromControl(host);
-                Rectangle work = display.WorkingArea;
-                Rectangle previous = host.Bounds;
-                host.MinimumSize = Size.Empty;
-                Size chrome = host.Size - host.ClientSize;
-                double dpi = Dpi(host), factor;
-                Rectangle target = host.LayoutSettings.CompactBounds(
-                    display.Bounds, work, chrome, dpi, out factor);
-                if (!entering)
+                if (host.Disposing || host.IsDisposed || view.Disposing || view.IsDisposed ||
+                    view.CoreWebView2 == null) return;
+                browser.PostWebMessageAsString(host.LayoutSettings.Handle("\"mini-size-status\""));
+                browser.PostWebMessageAsString("mini-layout-" + (editor == null ? "closed-" : "open-") +
+                    (host.LayoutSettings.Mini.IsEmpty ? "default" : "custom") +
+                    (temporary ? "-temporary" : ""));
+            }
+
+            internal void Edit(MainWindow host, CoreWebView2 browser, string command)
+            {
+                if (command == "mini-layout-status") { Report(host, browser); return; }
+                if (compact || host.WindowState == FormWindowState.Minimized) return;
+                if (command == "mini-layout-done")
                 {
-                    // Anchor to the same top-right corner even after a manual move.
-                    target.X = Math.Max(work.Left, Math.Min(previous.Right, work.Right) - target.Width);
-                    target.Y = Math.Max(work.Top, Math.Min(previous.Top, work.Bottom - target.Height));
+                    if (editor != null) editor.Close();
+                    else Report(host, browser);
+                    return;
                 }
-                view.ZoomFactor = factor;
-                host.Bounds = target;
-                host.MinimumSize = new Size(Math.Min(target.Width, (int)(300 * dpi * factor) + chrome.Width),
-                    Math.Min(target.Height, (int)(145 * dpi * factor) + chrome.Height));
+                if (command == "mini-layout-reset")
+                {
+                    if (editor != null) editor.RestoreDefault();
+                    else
+                    {
+                        temporary = !host.LayoutSettings.ResetMini();
+                        Report(host, browser);
+                    }
+                    return;
+                }
+                if (editor != null) { editor.Activate(); return; }
+                editor = new MiniLayoutEditor(host, host.LayoutSettings, delegate(bool persisted) {
+                    temporary = !persisted;
+                    Report(host, browser);
+                });
+                editor.FormClosed += delegate {
+                    editor = null;
+                    Report(host, browser);
+                };
+                try { editor.Show(host); }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    editor.Dispose();
+                    editor = null;
+                    browser.PostWebMessageAsString("mini-layout-unavailable");
+                    return;
+                }
+                Report(host, browser);
+            }
+
+            internal void StartDrag(MainWindow host)
+            {
+                dragStart = compact && !mode.SafeCorner && host.WindowState == FormWindowState.Normal
+                    ? host.Bounds : Rectangle.Empty;
+            }
+
+            internal void EndDrag(MainWindow host, CoreWebView2 browser)
+            {
+                Rectangle start = dragStart;
+                dragStart = Rectangle.Empty;
+                if (!compact || mode.SafeCorner || start.IsEmpty || start == host.Bounds ||
+                    host.WindowState != FormWindowState.Normal) return;
+                host.Bounds = MiniPlacement.Constrain(host);
+                temporary = !host.LayoutSettings.SaveMini(host.Bounds);
+                view.ZoomFactor = WindowLayout.MiniZoom(host.ClientSize, MiniPlacement.Dpi(host));
+                Report(host, browser);
             }
 
             internal void Preference(MainWindow host, CoreWebView2 browser, string command)
@@ -63,7 +113,11 @@ namespace AramMayhem
                 int before = host.LayoutSettings.Percent;
                 string reply = host.LayoutSettings.Handle(command);
                 if (reply == null) return;
-                if (compact && host.LayoutSettings.Percent != before) Arrange(host, false);
+                if (host.LayoutSettings.Percent != before)
+                {
+                    if (compact) Arrange(host);
+                    if (editor != null) editor.Reposition();
+                }
                 browser.PostWebMessageAsString(reply);
                 if (reply.StartsWith("mini-pass-", StringComparison.Ordinal))
                     SyncMouse(host, browser);
@@ -80,6 +134,7 @@ namespace AramMayhem
             internal void Set(MainWindow host, CoreWebView2 browser, string command)
             {
                 string previous = mode.Message;
+                bool safe = mode.SafeCorner;
                 mode.Request(command, host.LayoutSettings.AvoidFour, host.LayoutSettings.AutoMini);
                 // Never bring a minimized window back to the foreground for a resize.
                 Deferred = mode.Compact != compact && host.WindowState == FormWindowState.Minimized;
@@ -88,6 +143,7 @@ namespace AramMayhem
                 {
                     if (mode.Compact)
                     {
+                        if (editor != null) editor.Close();
                         state = host.WindowState;
                         // Normal windows can move without calling ShowWindow, which
                         // could take focus away from the game during a reroll.
@@ -96,7 +152,7 @@ namespace AramMayhem
                         maximize = host.MaximizeBox;
                         host.MaximizeBox = false;
                         zoom = view.ZoomFactor;
-                        Arrange(host, true);
+                        Arrange(host);
                     }
                     else
                     {
@@ -108,12 +164,14 @@ namespace AramMayhem
                         Screen display = Screen.FromRectangle(bounds);
                         if (!display.WorkingArea.IntersectsWith(bounds)) display = Screen.PrimaryScreen;
                         host.MinimumSize = WindowLayout.Minimum(display.WorkingArea);
-                        host.Bounds = WindowLayout.MainBounds(bounds, display.Bounds, display.WorkingArea, Dpi(host));
+                        host.Bounds = WindowLayout.MainBounds(bounds, display.Bounds, display.WorkingArea, MiniPlacement.Dpi(host));
                         host.LayoutSettings.BeforeCompact = Rectangle.Empty;
                         if (state == FormWindowState.Maximized) host.WindowState = state;
                     }
                     compact = mode.Compact;
                 }
+                else if (compact && safe != mode.SafeCorner && !host.LayoutSettings.Mini.IsEmpty &&
+                    host.WindowState == FormWindowState.Normal) Arrange(host);
                 if (command == "mini-status" || mode.Message != previous)
                 {
                     SyncMouse(host, browser);
@@ -199,6 +257,12 @@ namespace AramMayhem
                     demo ? "demo.pinned" : "window.pinned");
                 host.TopMost = File.Exists(marker);
                 var compact = new CompactWindow(view);
+                host.ResizeBegin += delegate { compact.StartDrag(host); };
+                host.ResizeEnd += delegate
+                {
+                    if (!token.IsCancellationRequested && !view.IsDisposed)
+                        compact.EndDrag(host, browser);
+                };
                 host.ExpandRequested += delegate
                 {
                     if (!token.IsCancellationRequested && !view.IsDisposed)
@@ -231,6 +295,12 @@ namespace AramMayhem
                         case "\"pin-status\"": PinWindow(host, browser, marker, "pin-status"); break;
                         case "\"pin-on\"": PinWindow(host, browser, marker, "pin-on"); break;
                         case "\"pin-off\"": PinWindow(host, browser, marker, "pin-off"); break;
+                        case "\"mini-layout-status\"":
+                        case "\"mini-layout-edit\"":
+                        case "\"mini-layout-done\"":
+                        case "\"mini-layout-reset\"":
+                            compact.Edit(host, browser, args.TryGetWebMessageAsString());
+                            break;
                         case "\"mini-status\"":
                         case "\"mini-on\"":
                         case "\"mini-off\"":

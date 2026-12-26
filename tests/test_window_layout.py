@@ -60,7 +60,11 @@ public static class LayoutCheck
         entry.Request("game-start", false, layout.AutoMini);
         Expect(entry.Message == "mini-on", "entry does not depend on four-card mode");
         entry.Request("four-blocked", true);
+        Expect(entry.Compact && entry.SafeCorner, "custom compact can obstruct a card too");
+        entry.Request("four-visible", true);
+        Expect(entry.SafeCorner, "keep temporary corner through rerolls");
         entry.Request("four-end", true);
+        Expect(!entry.SafeCorner, "release the saved position after the last card");
         Expect(entry.Message == "mini-on", "keep full-game mini after the offer");
         entry.Request("mini-off", true);
         entry.Request("game-start", true, layout.AutoMini);
@@ -169,6 +173,55 @@ public static class LayoutCheck
             }
         }
         string config = Path.Combine(profile, "config");
+        var custom = new Rectangle(-1620, -53, 638, 285);
+        var chromeSize = new Size(16,39);
+        Expect(layout.Mini.IsEmpty && layout.SaveMini(custom), "save a custom layout");
+        next = new AramMayhem.WindowLayout(profile,false);
+        Expect(next.Mini == custom && next.Percent == 100 && next.Saved() == moved,
+            "separate main and mini rectangles survive restart");
+        Expect(next.CompactBounds(side,side,chromeSize,1.25,out zoom) == custom,
+            "exact dimensions on a negative monitor");
+        Expect(next.CompactBounds(screen,work,chromeSize,1,out zoom) == mini,
+            "missing display falls back to safe corner");
+        Expect(next.Mini == custom, "fallback never overwrites manual bounds");
+        Expect(next.CompactBounds(side,side,chromeSize,1,out zoom,true).Right == side.Right &&
+            next.CompactBounds(side,side,chromeSize,1,out zoom) == custom,
+            "temporary placement restores custom compact");
+        Expect(new AramMayhem.WindowLayout(profile,true).Mini.IsEmpty, "independent demo bounds");
+        Expect(next.Handle("\"mini-size-save-125\"") == "mini-size-125", "scale hand-sized mini");
+        next = new AramMayhem.WindowLayout(profile,false);
+        var bigger = next.CompactBounds(side,side,chromeSize,1.25,out zoom);
+        Expect(bigger.Right == custom.Right && bigger.Top == custom.Top && bigger.Width > custom.Width &&
+               bigger.Height > custom.Height && next.Percent == 125, "scale from top right after restart");
+        next.Handle("\"mini-size-save-100\"");
+        Expect(next.CompactBounds(side,side,chromeSize,1.25,out zoom) == custom, "no rounding drift");
+        foreach (Rectangle box in new Rectangle[] {
+            new Rectangle(9,12,407,140), new Rectangle(510,600,1600,182),
+            new Rectangle(500,245,324,840), new Rectangle(-30,-20,4200,2800)})
+        foreach (double dpi in new double[] {1,1.25,1.5,2,2.5})
+        {
+            var chrome = new Size((int)(16*dpi), (int)(39*dpi));
+            next.SaveMini(box);
+            var result = next.CompactBounds(screen,work,chrome,dpi,out zoom);
+            Expect(work.Contains(result), "custom clamp to work area");
+            Expect((result.Width-chrome.Width)/(zoom*dpi) >= 389.9 &&
+                (result.Height-chrome.Height)/(zoom*dpi) >= 99.9, "minimum CSS viewport");
+        }
+        Expect(!next.SaveMini(Rectangle.Empty), "empty rectangle rejected");
+        Expect(next.ResetMini(), "restore automatic placement");
+        next = new AramMayhem.WindowLayout(profile,false);
+        Expect(next.Mini.IsEmpty && next.Percent == 100 && next.Saved() == moved, "reset only mini");
+        string miniFile = Path.Combine(config, "window-mini-bounds.local.txt");
+        foreach (string bad in new string[] {"-1", "0,0,100,100", "120,120,12,120,100", "8,8,300,200,111",
+            "-1,2,3,4,5,6", new String('7', 120)})
+        {
+            File.WriteAllText(miniFile, bad);
+            Expect(new AramMayhem.WindowLayout(profile,false).Mini.IsEmpty, "malformed mini ignored");
+        }
+        File.Delete(miniFile);
+        Directory.CreateDirectory(miniFile);
+        Expect(!next.SaveMini(custom) && next.Mini == custom && next.Saved() == moved,
+            "unwritable custom layout is session only");
         string boundsFile = Path.Combine(config, "window-bounds.local.txt");
         foreach (string bad in new string[] {"-1", "9,9,0,0", "0,0,xx,x", "2147483647,0,584,900",
             new String('7', 120)})
@@ -271,6 +324,8 @@ def test_only_expand_button_receives_hits(tmp_path):
             f"/out:{probe}",
             ROOT / "tools/windows/MousePass.cs",
             ROOT / "tools/windows/MiniExpand.cs",
+            ROOT / "tools/windows/MiniLayoutEditor.cs",
+            ROOT / "tools/windows/WindowLayout.cs",
             ROOT / "tools/windows/CardScores.cs",
             ROOT / "tests/windows/CardScoresTest.cs",
             ROOT / "tests/windows/MiniExpandTest.cs",

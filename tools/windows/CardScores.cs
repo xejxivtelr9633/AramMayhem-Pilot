@@ -47,7 +47,7 @@ namespace AramMayhem
                         CultureInfo.InvariantCulture, out n[j])) return null;
                 if (n[0] <= previous || n[0] >= 4 ||
                     Math.Abs((long)n[1]) > 200000 || Math.Abs((long)n[2]) > 200000 ||
-                    n[4] < 28 || n[4] > 640 || n[3] < n[4] * 3.5 || n[3] > n[4] * 5 ||
+                    n[4] < 26 || n[4] > 640 || n[3] < n[4] * 3.5 || n[3] > n[4] * 7.5 ||
                     n[5] < 0 || n[5] > 100 || n[6] < -1 || n[6] > 1000 ||
                     n[7] < 0 || n[7] > 7 || (n[6] < 0 && n[7] != 0)) return null;
                 var box = new Rectangle(n[1], n[2], n[3], n[4]);
@@ -143,7 +143,7 @@ namespace AramMayhem
         internal static void PaintScore(Graphics g, Size size, CardScore data)
         {
             int w = size.Width, h = size.Height;
-            if (w < 98 || h < 28 || data == null) return;
+            if (w < 91 || h < 26 || data == null) return;
             var best = data.Best;
             var mint = Color.FromArgb(106, 248, 211);
             var bright = Color.FromArgb(243, 248, 255);
