@@ -341,6 +341,37 @@ def test_readable_qhd_mini_panel_preserves_visible_glyphs(db, matcher, count, wi
         assert not locate(masked, 1440, cover=view.cover(box))
 
 
+def test_glowing_trim_keeps_the_title_crop_but_does_not_mask_a_reroll(db, matcher):
+    fake = FakeWindows(["更万用的瞄准镜", "狙神飞星"])
+    titles = WindowsTitles(db, factory=lambda: fake)
+    watcher = CardWatcher(matcher, titles)
+    base = scene(db, KEYS[:3])
+    base[427:457, 895:1010] = 219
+
+    def read(depth):
+        frame = base.copy()
+        for x in (592, 960, 1328):
+            frame[696 - depth : 696, x - 138 : x + 138] = 188
+        return [hit.id if hit else None for hit in watcher.process_band(crop(frame), 1080)]
+
+    try:
+        assert not any(read(0))
+        for depth in (0, 5, 9, 13, 16, 12, 9):
+            assert read(depth) == list(KEYS[:3])
+        assert len(fake.shapes) == 1
+        # The same icon is reused by a different augment. Change only the title.
+        base[427:457, 1020:1051] = 219
+        assert read(9) == ["1116", None, "1063"]
+        assert read(9) == read(0) == ["1116", "2103", "1063"]
+        assert len(fake.shapes) == 2
+        # A different icon with no text must also invalidate its former score.
+        base[:, 420:753] = scene(db, (KEYS[3], *KEYS[1:3]))[:, 420:753]
+        assert read(5) == [None, "2103", "1063"]
+        assert read(5) == ["1077", "2103", "1063"]
+    finally:
+        titles.close()
+
+
 def test_repeated_icons_with_new_titles_invalidate_only_the_rerolled_card(db, matcher):
     fake = FakeWindows(["更万用的瞄准镜", "狙神飞星"])
     ocr = WindowsTitles(db, factory=lambda: fake)

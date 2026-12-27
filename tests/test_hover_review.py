@@ -15,6 +15,7 @@ from backend.vision_matcher.icon_indexer import IconIndex
 from backend.vision_matcher.roi_locator import ROIProfile
 from backend.vision_matcher.template_matcher import Hit
 from backend.vision_matcher.window_guard import Rect, View
+from backend.vision_matcher.windows_titles import TitleCatalog, WindowsTitles
 from tests.test_equipped_grid import SHIELD, TAKEN, scene
 
 FOUR = (*TAKEN, SHIELD, "1048")
@@ -173,9 +174,9 @@ def test_shared_art_needs_two_matching_local_tooltip_names(db, icons, monkeypatc
     desktop.tip()
     reads = []
 
-    def resolve(strip, icon):
+    def resolve(strip, icon, *, equipped):
         reads.append(strip.shape)
-        assert icon is None and strip.ndim == 2 and 30 <= strip.shape[0] <= 60
+        assert equipped and icon is None and strip.ndim == 2 and 30 <= strip.shape[0] <= 60
         return Hit(key, 1, (key,), "") if key else None
 
     probe = HoverReview(EquippedReader(icons), SimpleNamespace(resolve=resolve))
@@ -186,6 +187,59 @@ def test_shared_art_needs_two_matching_local_tooltip_names(db, icons, monkeypatc
     assert 2 <= len(reads) <= 4
 
 
+@pytest.mark.parametrize(
+    "position,title,expected",
+    [
+        (1, "已质变：点亮他们\uff01", "1051"),
+        (1, "已 质 变 : 点 亮 他 们 !", "1051"),
+        (1, "已质变点亮他们", "1051"),
+        (2, "已质变：防护面纱", "1034"),
+        (2, "已质变：吵闹鬼", "1347"),
+        (1, "已质变：防护面纱", None),  # Real name, wrong icon for this socket.
+        (2, "已质变：点亮他们!", None),
+        (1, "已质变：点亮它们!", None),  # No approximate spelling on a shared icon.
+        (1, "已质变：罪恶快感", None),  # Non-unique after punctuation removal.
+        (1, "已质变：已质变：点亮他们!", None),
+        (1, "已质变：", None),
+        (1, "未知前缀：点亮他们!", None),
+    ],
+)
+def test_transmuted_socket_requires_two_exact_matching_titles(
+    position, title, expected, db, icons, monkeypatch
+):
+    class Reader:
+        async def read(self, _line):
+            return title
+
+        def close(self):
+            pass
+
+    desktop = Desktop(db, cards=("3132", "1051", "1034", "1315")).install(monkeypatch)
+    desktop.aim(position)
+    desktop.tip()
+    slots = ("3132", None, None, "1315")
+    titles = WindowsTitles(db, factory=Reader)
+    try:
+        review = HoverReview(EquippedReader(icons), titles)
+        assert not sample(review, desktop, 4, slots=slots)
+        assert review.attempts == 1
+        hits = sample(review, desktop, 16, start=0.4, slots=slots)
+        assert hits == ([(position, expected, slots)] if expected else [])
+        assert titles.status == "ready"
+    finally:
+        titles.close()
+
+
+def test_transmutation_marker_is_only_for_equipped_titles(db):
+    catalog = TitleCatalog(db)
+    assert catalog.exact("已质变：点亮他们!", None) is None
+    assert catalog.exact("已质变：质变：混沌", None, equipped=True) == "1243"
+    assert catalog.exact("质变：混沌", None, equipped=True) == "1243"
+    assert catalog.exact("升级：贪欲九头蛇", None, equipped=True) == "2140"
+    assert catalog.exact("质变：点亮他们!", None, equipped=True) is None
+    assert catalog.exact("已质变：王冠之重", None, equipped=True) == "3132"
+
+
 def test_no_tooltip_read_when_not_needed_or_disabled(db, icons, monkeypatch):
     desktop = Desktop(db).install(monkeypatch)
     desktop.tip()
@@ -194,7 +248,7 @@ def test_no_tooltip_read_when_not_needed_or_disabled(db, icons, monkeypatch):
     reader = EquippedReader(icons)
     assert not sample(HoverReview(reader, None), desktop, 15)
     desktop.aim(2)
-    titles = SimpleNamespace(resolve=lambda *args: pytest.fail("clear art needs no OCR"))
+    titles = SimpleNamespace(resolve=lambda *args, **kwargs: pytest.fail("clear art needs no OCR"))
     assert sample(HoverReview(reader, titles), desktop, 6) == [(2, SHIELD, WRONG)]
     allowed = lower_hud(desktop.monitor, tray_only=True)
     assert all(box == allowed or box["width"] <= 64 for box in desktop.calls)
@@ -216,7 +270,7 @@ def test_software_pointer_occlusion_requires_exact_title_and_fresh_focus(db, ico
     title = Hit(SHIELD, 1, (SHIELD,), "")
     results = []
 
-    def resolve(strip, icon):
+    def resolve(strip, icon, *, equipped):
         results.append(strip.shape)
         return title
 
@@ -236,7 +290,7 @@ def test_unreliable_or_stale_tooltip_cannot_change_record(db, icons, monkeypatch
     desktop.tip()
     guessed = iter(("1206", "1205", "1206", "1205"))
 
-    def resolve(strip, icon):
+    def resolve(strip, icon, *, equipped):
         key = next(guessed)
         return Hit(key, 1, (key,), "")
 

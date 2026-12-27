@@ -19,6 +19,7 @@ from backend.vision_matcher.roi_locator import ROIProfile
 from backend.vision_matcher.score_overlay import (
     Anchor,
     CardRow,
+    ScoreLayout,
     ScorePipe,
     locate_scores,
     score_line,
@@ -144,6 +145,119 @@ def test_score_exclusion_is_single_frame_and_never_edits_the_capture(db):
     watcher.labels = row.footprints(band)
     watcher.reset(keep_layout=True)
     assert not watcher.labels
+
+
+@pytest.mark.parametrize("count", [3, 4])
+def test_glowing_card_edges_do_not_resize_the_drawn_scores(db, count):
+    band = offer_band(DISPLAY)
+    base = scene(db, KEYS[:count])
+    watcher = CardWatcher(TemplateMatcher(IconIndex.load(db)))
+    watcher.process_band(crop(base), 1080)
+    first = None
+    for t, glow in enumerate((0, 3, 6, 9, 12, 14, 9, 6, 3, 0)):
+        frame = base.copy()
+        for i in range(count):
+            x = round(960 + (i - (count - 1) / 2) * 368)
+            frame[555:615, x - 138 : x - 138 + glow] = 152
+            frame[555:615, x + 138 - glow : x + 138] = 152
+            frame[696 - glow : 696, x - 138 : x + 138] = 144
+        pixels = crop(frame)
+        for x, y, w, h in watcher.labels:
+            pixels[y : y + h, x : x + w] = 174
+        hits = watcher.process_band(pixels, 1080)
+        groups = [list(hit.candidates) if hit else [] for hit in hits]
+        row = watcher.score_row(GAME, DISPLAY, band, [], groups, t / 3)
+        assert row.captured == t / 3 and sum(map(bool, row.slots)) >= 2
+        if first is None:
+            first = row
+        assert row.slots == first.slots
+        assert watcher.labels == first.footprints(band)
+    watcher.reset(keep_layout=True)
+    assert not watcher.labels and not watcher.score_layout.spans
+
+
+def _score_faces(count=3, *, inset=0, dx=0, dy=0):
+    band = offer_band(DISPLAY)
+    faces = []
+    for i in range(count):
+        x = round(960 + (i - (count - 1) / 2) * 368) - band["left"] + dx
+        edges = (x - 134 + inset, x + 134 - inset)
+        faces.append(Face(x, 216 - band["top"] + dy, 480, rails=edges))
+    return faces
+
+
+def test_aligned_scores_refresh_rerolls_ambiguity_and_panel_occlusion():
+    band = offer_band(DISPLAY)
+    layout = ScoreLayout()
+
+    def read(t, groups, view=GAME):
+        faces = _score_faces(inset=0 if t == 1 else 8)
+        return locate_scores(view, DISPLAY, band, faces, [], groups, t, layout=layout)
+
+    groups = [["a"], ["b"], ["c"]]
+    row = read(1, groups)
+    blank = read(1.3, [[], ["x", "y"], ["c"]])
+    assert blank.slots == (None, None, row.slots[2])
+    groups[1] = ["new"]
+    current = read(1.6, groups)
+    assert current.slots[1] == row.slots[1]._replace(key="new")
+    state = packet()
+    assert " 1," not in score_line(current, state, 1.6)
+    state["offers"][1] = [{"id": "new", "value": 91, "games": 45, "win_rate": 0.625}]
+    assert ",91,625," in score_line(current, state, 1.6)
+    assert score_line(current, state, 2.6) is None
+    panel = View("panel", GAME.game, Rect(0, 0, 720, 820))
+    covered = read(1.9, groups, panel)
+    assert covered.slots == (None, *current.slots[1:])
+    assert read(2.2, groups).slots == current.slots
+
+
+def test_obstructed_four_card_row_tolerates_one_reconstructed_outer_center():
+    band = offer_band(DISPLAY)
+    layout = ScoreLayout()
+    panel = View("panel", GAME.game, Rect(0, 0, 434, 680))
+    groups = [[], ["b"], ["c"], ["d"]]
+    rows = []
+    for t, inset in enumerate((0, 4, 7, 0)):
+        faces = _score_faces(4, inset=inset)
+        faces[0] = Face(faces[0].x, faces[0].top, 480, hidden=True)
+        if inset:
+            faces[3] = Face(faces[3].x - 18, faces[3].top, 469)
+        row = locate_scores(panel, DISPLAY, band, faces, [], groups, t / 3, layout=layout)
+        assert not row.slots[0] and all(row.slots[1:])
+        rows.append(row.slots)
+    assert len(set(rows)) == 1
+
+
+@pytest.mark.parametrize(
+    "view,monitor,t,faces",
+    [
+        (GAME, DISPLAY, 1.3, _score_faces(4, inset=5)),
+        (GAME, DISPLAY, 1.3, _score_faces(dx=23)),
+        (GAME, DISPLAY, 1.3, _score_faces(dy=54)),
+        (GAME, DISPLAY, 2.1, _score_faces(inset=6)),
+        (GAME, DISPLAY, 0.8, _score_faces(inset=6)),
+        (View("active", 88002), DISPLAY, 1.3, _score_faces(inset=6)),
+        (
+            View("active", GAME.game, game_bounds=Rect(5, 0, 1920, 1080)),
+            DISPLAY,
+            1.3,
+            _score_faces(dx=5),
+        ),
+        (GAME, dict(DISPLAY, left=-6), 1.3, _score_faces(inset=6)),
+        (GAME, dict(DISPLAY, width=1930), 1.3, _score_faces(inset=6)),
+    ],
+)
+def test_score_layout_reanchors_after_context_changes(view, monitor, t, faces):
+    layout = ScoreLayout()
+    groups = [[key] for key in KEYS]
+    first = locate_scores(
+        GAME, DISPLAY, offer_band(DISPLAY), _score_faces(), [], groups[:3], 1, layout=layout
+    )
+    args = (view, monitor, offer_band(monitor), faces, [], groups[: len(faces)], t)
+    expected = locate_scores(*args)
+    assert expected and expected.slots != first.slots
+    assert locate_scores(*args, layout=layout) == expected
 
 
 def test_slot_identity_occlusion_and_calibrated_fallback():
