@@ -79,6 +79,11 @@
   </header>
   <aside id="mini-strip" aria-label="小窗推荐">
     <div id="mini-waiting" role="status" hidden>等待对局数据，连接后显示本局出装</div>
+    <div id="mini-damage" role="status" aria-label="个人阵亡回顾伤害" hidden>
+      <span>本次伤害 <b id="mini-current">—</b></span>
+      <span>累计伤害 <b id="mini-total">—</b></span>
+      <small id="mini-count"></small>
+    </div>
     <div id="mini-offers"></div>
     <div id="mini-picks"></div>
     <section id="mini-item" aria-label="推荐出装">
@@ -158,6 +163,16 @@
         <p class="settings-note" id="record-warning" hidden>本局记录未能写入本机，请检查配置目录权限。已选槽位仍可使用。</p>
         <div class="grid grid-cols-4 gap-2.5" id="slots"></div>
         <div id="quick-mount"></div>
+        <details id="damage-panel" hidden>
+          <summary><b>阵亡输出</b><span>本次 <strong id="damage-current">—</strong></span>
+            <span>累计 <strong id="damage-total">—</strong></span><span class="caption" id="damage-count"></span>
+            <span data-icon="forward" class="chevron"></span></summary>
+          <div class="damage-info">
+            <div id="damage-status" role="status"></div>
+            <p>仅合计本局已读到的个人输出。每次阵亡只计一次，存活脱战的输出可能不在回顾内。</p>
+            <ol id="damage-history" aria-label="本局阵亡记录"></ol>
+          </div>
+        </details>
         <div class="search-bar flex items-center gap-3">
           <label class="search-field flex flex-1 items-center gap-2 min-w-0">
             <span data-icon="search"></span>
@@ -292,6 +307,11 @@
         <label class="setting-switch">
           <span><b>自动记录已选海克斯</b><small>支持混沌或场地效果带来的第 5、6 格。游戏在前台时，把鼠标停在底部图标上约一秒可复核该格，保留手动选择。</small></span>
           <input type="checkbox" id="record-on" role="switch">
+        </label>
+        <label class="setting-switch">
+          <span><b>自动记录阵亡伤害</b><small>可单独开启。阵亡时保持游戏在前台，展开左上角的死亡回放。仅用 Windows 自带 OCR 读取金色本人行的输出，不保存或上传画面。</small>
+          <small>小窗显示本次和已记录累计，存活脱战的输出可能漏记。关闭后清空本局记录。</small></span>
+          <input type="checkbox" id="death-recap-on" role="switch">
         </label>
         <label class="monitor-control">游戏显示器编号
           <input type="number" min="1" max="16" step="1" id="monitor-id" value="1">

@@ -19,6 +19,7 @@ backend/collectors/__init__.py
 backend/collectors/lcu_client.py
 backend/collectors/live_client.py
 backend/data_sync.py
+backend/death_recap.py
 backend/engine/__init__.py
 backend/engine/augment_advisor.py
 backend/engine/build_engine.py
@@ -50,6 +51,7 @@ backend/vision_matcher/equipped.py
 backend/vision_matcher/equipped_grid.py
 backend/vision_matcher/hover_review.py
 backend/vision_matcher/icon_indexer.py
+backend/vision_matcher/recap_reader.py
 backend/vision_matcher/roi_locator.py
 backend/vision_matcher/score_overlay.py
 backend/vision_matcher/template_matcher.py
@@ -84,6 +86,7 @@ tests/test_client_actions.py
 tests/test_collectors.py
 tests/test_components.py
 tests/test_data_sync.py
+tests/test_death_recap.py
 tests/test_desktop.py
 tests/test_draft.py
 tests/test_equipped_grid.py

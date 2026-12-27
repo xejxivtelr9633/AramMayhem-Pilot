@@ -36,6 +36,9 @@ class ReleaseTests(unittest.TestCase):
             "tools/windows/MiniLayoutEditor.cs",
             "tools/windows/CardScores.cs",
             "backend/vision_matcher/score_overlay.py",
+            "backend/death_recap.py",
+            "backend/vision_matcher/recap_reader.py",
+            "tests/test_death_recap.py",
             "tests/windows/CardScoresTest.cs",
             "tests/windows/MiniExpandTest.cs",
             "backend/upgrade.py",
@@ -153,6 +156,7 @@ class ReleaseTests(unittest.TestCase):
         env.write_text("OPENAI_API_KEY=\n")
         for file, key, value in [
             ("settings", "enable_ai", True),
+            ("settings", "enable_death_recap", True),
             ("settings", "show_card_scores", False),
             ("settings", "lcu_lockfile", "private"),
             ("settings", "api_key", "must-never-leak"),

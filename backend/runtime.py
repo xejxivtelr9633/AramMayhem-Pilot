@@ -24,6 +24,7 @@ from backend.collectors.lcu_client import (
     seat,
 )
 from backend.collectors.live_client import LiveClient
+from backend.death_recap import DeathRecap
 from backend.engine.augment_advisor import AugmentAdvisor, Selection, tier_key
 from backend.engine.build_engine import BuildEngine
 from backend.engine.offer_advisor import OfferAdvisor
@@ -74,6 +75,8 @@ class Runtime:
         self.client: LCUClient | None = None
         self.swapping = False
         self.live: dict | None = None
+        self.live_until = 0.0
+        self.recap = DeathRecap(self._publish_recap)
         self.misses = 0
         self.match_number = 0
         self.match_start = 0.0
@@ -146,6 +149,10 @@ class Runtime:
     def _publish_update(self):
         # A release check must not trigger a build calculation or a coach poll.
         self.publish({**self.snapshot["state"], "update": self.updater.view()})
+
+    def _publish_recap(self):
+        # OCR status updates do not run the recommender or trigger a coach call.
+        self.publish({**self.snapshot["state"], "damage": self.recap.view()})
 
     async def configure_updates(self, options: UpdateOptions):
         if self.mock:
@@ -278,6 +285,7 @@ class Runtime:
             "windows_ocr": self.settings.windows_ocr_fallback,
             "ocr_status": self.ocr_status,
             "auto_record": self.settings.enable_auto_record,
+            "death_recap": self.settings.enable_death_recap,
             "monitor": profile.monitor,
             "cards_calibrated": profile.calibrated,
             "hud_calibrated": bool(profile.hud_centers),
@@ -291,6 +299,10 @@ class Runtime:
             self.settings.show_card_scores = options.show_card_scores
             self.settings.windows_ocr_fallback = options.windows_ocr
             self.settings.enable_auto_record = options.enabled and options.auto_record
+            self.settings.enable_death_recap = options.death_recap
+            self.recap.stop()  # Also invalidate callbacks from the previous display.
+            if not options.death_recap:
+                self.recap.reset()
             self.review = []
             self.detected = []
         # Driver import and worker shutdown have their own lock.
@@ -518,6 +530,7 @@ class Runtime:
             return await asyncio.to_thread(self.history.view, self.svc.db)
 
     async def close(self):
+        self.recap.reset()
         await self.updater.close()
         jobs = list(self.tasks)
         for task in jobs:
@@ -626,6 +639,14 @@ class Runtime:
 
     def receive_live(self, payload: dict | None):
         self.misses = 0 if payload else self.misses + 1
+        if payload:
+            # Re-rendering an old snapshot must never renew capture permission.
+            self.live_until = time.monotonic() + min(
+                6, self.settings.live_interval + self.settings.live_timeout + 0.5
+            )
+        else:
+            self.live_until = 0.0
+            self.recap.stop()
         if payload or self.misses >= 2 or self.lcu.phase == "ChampSelect":
             previous = self.live or {}
             old_time = previous.get("gameData", {}).get("gameTime", 0)
@@ -813,6 +834,11 @@ class Runtime:
                 snap["top"] = self.board.top
                 snap["recommendations"] = self.board.home
                 snap["values"] = self.board.values
+        if self.settings.enable_death_recap:
+            self.recap.observe(
+                snap["match_number"], snap["player"], self.live_until, mock=self.mock
+            )
+            snap["damage"] = self.recap.view()
         if self.screen:
             self.screen.match = self.match_number
             self.screen.slots = tuple(self.selection.slots)

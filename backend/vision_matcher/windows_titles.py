@@ -1,4 +1,4 @@
-"""On-demand Windows.Media.Ocr, confined to the capture worker and name strips."""
+"""Local Windows.Media.Ocr. Card names and recap numbers use separate instances."""
 
 from __future__ import annotations
 
@@ -124,7 +124,7 @@ class NoChineseLanguage(Exception):
 class NativeReader:
     """One engine and one COM apartment, owned and released by the same thread."""
 
-    def __init__(self):
+    def __init__(self, *, numbers=False):
         if sys.platform != "win32":
             raise OSError("需要 Windows")
         from winrt.runtime import MTA, init_apartment, uninit_apartment
@@ -137,8 +137,10 @@ class NativeReader:
             from winrt.windows.media.ocr import OcrEngine
 
             tags = [lang.language_tag for lang in OcrEngine.available_recognizer_languages]
+            if numbers:
+                tags.sort(key=lambda tag: not tag.lower().startswith(("en-", "zh-hans", "zh-cn")))
             for tag in tags:
-                if tag.lower().startswith(("zh-hans", "zh-cn", "zh-sg")):
+                if numbers or tag.lower().startswith(("zh-hans", "zh-cn", "zh-sg")):
                     self.engine = OcrEngine.try_create_from_language(Language(tag))
                     if self.engine is not None:
                         break
