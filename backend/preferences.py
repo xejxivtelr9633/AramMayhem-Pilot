@@ -167,6 +167,7 @@ class Preferences:
                 show_card_scores=options.show_card_scores,
                 windows_ocr_fallback=options.windows_ocr,
                 enable_auto_record=options.auto_record,
+                enable_death_recap=options.death_recap,
             )
         except (ValueError, TypeError, OSError):
             if original is None:

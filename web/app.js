@@ -757,12 +757,39 @@ if (window.chrome?.webview?.postMessage) {
         <span class="gear-label">${escapeHTML(r.name)}</span></li>`;
     }).join("");
   }
+  function paintMiniDamage(d, offers) {
+    const row = $("mini-damage"), title = $("mini-title");
+    row.hidden = !d || offers;
+    $("mini-strip").classList.toggle("with-recap",!!d);
+    title.classList.toggle("recap-title",!!d && offers);
+    if (!d) {
+      for (const id of ["mini-current","mini-total","mini-count"]) $(id).replaceChildren();
+      return;
+    }
+    const hint = {
+      paused:"已暂停", covered:"有遮挡", reading:"识别中", hidden:"待识别", missed:"未读到",
+      missing:"缺语言包", unavailable:"不可用", display:"检查屏幕", permission:"检查权限", mock:"演示"
+    }[d.status];
+    const current = d.current == null ? hint || "—" : d.current.toLocaleString("zh-CN");
+    const total = d.records.length ? d.total.toLocaleString("zh-CN") : "—";
+    const observed = "已记 " + d.records.length + "/" + d.deaths;
+    row.title = "只合计已识别的阵亡回顾，存活脱战的输出可能漏记";
+    $("mini-current").textContent = current;
+    $("mini-total").textContent = total;
+    $("mini-count").textContent = observed;
+    // During card choices keep the full card grid, selected augments and build visible.
+    if (offers) {
+      title.title += " · " + observed + " · " + row.title;
+      title.textContent = "本次 " + current + "　累计 " + total;
+    }
+  }
   function presentSmallWindow() {
     const game = state?.phase === "IN_GAME";
     mini.hidden = !supported || !(game || compact);
     if (!compact) return;
     if (!game) {
       // Real sessions already sent game-end. Older hosts and demos use manual mode.
+      paintMiniDamage(null,false);
       if (state && (state.mock || !autoMiniSupported)) bridge.postMessage("mini-off");
       return;
     }
@@ -770,6 +797,7 @@ if (window.chrome?.webview?.postMessage) {
     $("mini-waiting").hidden = ready;
     $("mini-offers").hidden = $("mini-picks").hidden = $("mini-item").hidden = !ready;
     if (!ready) {
+      paintMiniDamage(null,false);
       $("mini-title").textContent = $("mini-title").title = "对局中 · 等待数据";
       return;
     }
@@ -781,12 +809,13 @@ if (window.chrome?.webview?.postMessage) {
     $("mini-title").textContent = state.champion.name + " · " +
       (!avoiding && state.style?.locked ? state.style.name + " · " : "") + title;
     $("mini-title").title = $("mini-title").textContent;
+    const shown = !!state.offers?.some(group => group.length);
+    paintMiniDamage(state.damage,shown);
     paintMiniRoute(state.build);
     const cache = [catalogKey,assetsKey,v.enabled,v.status,v.auto_record,state.champion.id,...state.selected,
       ...(state.auto_ids||[]),JSON.stringify(state.offers)].join("/");
     if (cache === lastMini) return;
     lastMini = cache;
-    const shown = state.offers?.some(group => group.length);
     const extended = state.selected.length > 4;
     const count = state.selected.filter(Boolean).length;
     $("mini-strip").classList.toggle("extra-picks",extended);

@@ -796,4 +796,45 @@ body.compact.mouse-pass .controls #mini-pass-note::before {
   .compact #mini-picks.extended span.free::after {content:"·";font-size:13px}
   .compact #mini-picks.extended img,.compact #mini-picks.extended .fallback {width:min(100%,17px);height:17px}
 }
+#damage-panel {
+  margin-top:10px;border:1px solid #31465a;border-radius:9px;background:#0d1825;
+  font-size:12px;color:#b3c6dd;font-variant-numeric:tabular-nums;
+}
+#damage-panel summary {
+  display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;padding:9px 11px;cursor:pointer;
+}
+#damage-panel summary b {color:#e5edf8}
+#damage-panel summary span {white-space:nowrap}
+#damage-count {margin-left:auto}
+#damage-panel .chevron {color:var(--muted)}
+#damage-panel[open] .chevron {transform:rotate(90deg)}
+#damage-panel strong,#mini-damage b {color:var(--mint)}
+#damage-panel #damage-current,#mini-damage #mini-current {color:#ffda90}
+.damage-info {padding:0 11px 9px;line-height:1.6}
+.damage-info p {color:var(--muted)}
+#damage-history {margin:5px 0 0;max-height:150px;overflow-y:auto}
+#damage-history li {display:grid;grid-template-columns:1fr 60px 84px;padding:4px 0;border-top:1px solid var(--line)}
+#damage-history li strong {text-align:right}
+.compact #mini-strip.no-offers.with-recap #mini-offers {display:none}
+#mini-damage {
+  grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:4px;
+  min-height:26px;padding:2px 9px;border:1px solid #30465c;border-radius:6px;
+  background:#0d1b28;color:#bdcde0;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+#mini-damage b {margin-left:3px;font-size:14px}
+.compact #mini-title.recap-title {color:var(--mint);font-variant-numeric:tabular-nums}
+@media(max-width:365px) {
+  #mini-damage {padding-inline:5px;font-size:11px}
+  #mini-damage b {font-size:12px;margin-left:1px}
+  #mini-strip #mini-count {font-size:10px}
+  .compact #mini-title.recap-title {font-size:10px;letter-spacing:-.2px}
+  .compact .controls:has(.recap-title) .button {padding-inline:4px}
+  .compact .controls:has(.recap-title) :is(#mini svg,#pin svg) {display:none}
+}
+@media(max-height:119px) {
+  .compact #mini-strip.no-offers.with-recap {gap:3px;grid-template-columns:1fr auto;padding-block:2px}
+  .compact .no-offers.with-recap #mini-damage {min-height:21px;padding-block:0}
+  .compact .no-offers.with-recap #mini-item {grid-column:2;display:block}
+  .compact .no-offers.with-recap #mini-summary {display:none}
+}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}

@@ -4,6 +4,41 @@
   const image = $("cal-image"), zoom = $("cal-zoom"), hudCount = $("cal-count");
   const enabled = $("vision-on"), record = $("record-on"), ocr = $("ocr-on");
   const cardScores = $("card-scores-on");
+  const damage = $("death-recap-on");
+  const number = value => Number.isSafeInteger(value) ? value.toLocaleString("zh-CN") : "—";
+  const recapHints = {
+    waiting:"等待下一次阵亡。", reading:"正在核对金色本人行的伤害…",
+    paused:"切回游戏后继续读取。", covered:"请移开挡住左上角死亡回放的窗口。",
+    hidden:"未读到自己的数字，请在游戏左上角展开死亡回放并保持无遮挡。",
+    missed:"这次未读到伤害，未计入累计。", display:"请检查游戏显示器编号和无边框模式。",
+    permission:"无法确认游戏窗口，请检查游戏和助手的启动权限是否一致。",
+    missing:"缺少 Windows 文字识别语言包，请在系统语言选项中安装。",
+    unavailable:"系统文字识别或画面采集不可用，请检查 Windows 设置。",
+    mock:"模拟模式不读取屏幕。"
+  };
+  function renderDamage(data) {
+    const panel = $("damage-panel");
+    const d = data?.phase === "IN_GAME" && data.damage;
+    panel.hidden = !d;
+    if (!d) {
+      panel.open = false;
+      for (const id of ["damage-current","damage-total","damage-count","damage-status","damage-history"]) {
+        $(id).replaceChildren();
+      }
+      return;
+    }
+    $("damage-current").textContent = number(d.current);
+    $("damage-total").textContent = number(d.records.length ? d.total : null);
+    $("damage-count").textContent = "已记 " + d.records.length + "/" + d.deaths;
+    $("damage-status").textContent = [recapHints[d.status],
+      d.best != null && "单次最高 " + number(d.best)].filter(Boolean).join(" ");
+    $("damage-history").innerHTML = d.records.map(row => {
+      const seconds = Number(row.seconds);
+      const at = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2,"0");
+      return "<li><span>第 " + Number(row.death) + " 次阵亡</span><time>" + at +
+        "</time><strong>" + number(row.damage) + "</strong></li>";
+    }).join("");
+  }
   let epoch = 0, profile = null, marks = {}, kind, points = [], bitmap = null;
   let busy = false, confirmClear = false;
   let reading = null;
@@ -24,6 +59,7 @@
       status==="ready" ? "简体中文识别可用" : "按需调用系统文字识别");
   }
   function renderVision(data) {
+    renderDamage(data);
     const v = data?.vision || {};
     const iconOnly = ["missing","unavailable"].includes(v.ocr_status);
     const issue = visionIssues[v.status];
@@ -102,6 +138,7 @@
       cardScores.checked = data.show_card_scores !== false;
       ocr.checked = data.windows_ocr !== false;
       record.checked = data.auto_record;
+      damage.checked = !!data.death_recap;
       $("monitor-id").value = data.monitor;
       note("");
     } catch {
@@ -155,13 +192,14 @@
     try {
       const next = await panelPost("vision/settings",{
         enabled:enabled.checked, auto_record:record.checked, windows_ocr:ocr.checked,
-        show_card_scores:cardScores.checked, monitor, ...marks
+        show_card_scores:cardScores.checked, death_recap:damage.checked, monitor, ...marks
       });
       accept(next);
       if (token!==epoch) return;
       dialog.close();
       toast(state.mock ? "模拟模式只显示样例，不读取屏幕" :
-        !enabled.checked ? "已关闭海克斯识别" : record.checked ?
+        damage.checked ? "已启用阵亡伤害记录，请保持左上角死亡回放可见" :
+        !enabled.checked ? "已关闭画面识别" : record.checked ?
           "已开启海克斯识别和自动记录" : "已开启海克斯识别，请手动确认已选项");
     } catch (e) {
       if (token===epoch) note(e instanceof TypeError ? "未连接本地服务" : e.message,"error");

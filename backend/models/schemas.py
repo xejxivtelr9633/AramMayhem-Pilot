@@ -32,6 +32,7 @@ class Settings(BaseModel):
     show_card_scores: StrictBool = True  # Only while desktop card recognition is active.
     windows_ocr_fallback: StrictBool = True  # Inert until the user enables the vision worker.
     enable_auto_record: StrictBool = False
+    enable_death_recap: StrictBool = False
     enable_auto_accept: StrictBool = False
     enable_quick_swap: StrictBool = False
     enable_ai: bool = False
@@ -102,6 +103,7 @@ class VisionOptions(BaseModel):
     show_card_scores: StrictBool = True
     windows_ocr: StrictBool = True
     auto_record: StrictBool
+    death_recap: StrictBool = False
     monitor: int = Field(ge=1, le=16, strict=True)
     cards: Calibration | None = None
     hud: Calibration | None = None

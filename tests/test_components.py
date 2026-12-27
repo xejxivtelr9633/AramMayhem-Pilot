@@ -1287,6 +1287,7 @@ async def test_isolated_vision_form_and_coordinates_never_send_pixels(component)
             "auto_record": True,
             "windows_ocr": True,
             "show_card_scores": False,
+            "death_recap": False,
             "monitor": 1,
             "cards": {
                 "width": 1920,
@@ -1878,6 +1879,105 @@ async def test_small_window_displays_all_three_scores_for_colliding_icons(
           $('mini-item').getBoundingClientRect().bottom<=innerHeight"""), (w, h)
         if os.getenv("PILOT_COMPONENT_SHOTS"):
             await page.screenshot(path=ROOT / ".build" / f"replay-{w}.png", animations="disabled")
+    await pilot.close()
+
+
+async def test_death_recap_independent_switch_and_in_game_history(component):
+    page = component
+    await page.evaluate("$('vision-status').onclick()")
+    await page.wait_for_function("!$('vision-fields').disabled")
+    assert not await page.is_checked("#vision-on")
+    assert not await page.is_checked("#death-recap-on")
+    assert await page.is_enabled("#death-recap-on")
+    await page.check("#death-recap-on")
+    await page.evaluate("$('save-vision').onclick()")
+    data = await page.evaluate("sent.at(-1)[1]")
+    assert data["death_recap"] and not data["enabled"] and not data["auto_record"]
+    await page.evaluate("""() => {
+        $('sample-cards').hidden=false;
+        state.phase='IN_GAME';
+        state.damage={status:'read',deaths:3,current:0,total:6765,best:6765,
+            records:[{death:3,seconds:427,damage:0},{death:1,seconds:206,damage:6765}]};
+        window.reportState = () => document.dispatchEvent(new CustomEvent('pilot-state',{detail:state}));
+        reportState();
+    }""")
+    assert await page.inner_text("#damage-current") == "0"
+    assert await page.inner_text("#damage-total") == "6,765"
+    assert await page.inner_text("#damage-count") == "已记 2/3"
+    await page.click("#damage-panel summary")
+    assert "单次最高 6,765" in await page.inner_text("#damage-status")
+    assert "7:07" in await page.inner_text("#damage-history")
+    await page.evaluate("state.damage=null;reportState()")
+    assert await page.is_hidden("#damage-panel")
+    assert not await page.locator("#damage-history li").count()
+
+
+async def test_mini_death_recap_does_not_replace_cards_route_or_expand(component, db, fixture_json):
+    from backend.main import load_settings
+    from backend.runtime import Runtime, Services
+
+    page = component
+    settings = load_settings()
+    settings.enable_icon_matcher = settings.enable_auto_record = True
+    pilot = Runtime(settings, True, Services(db, settings))
+    pilot.receive_live(fixture_json("mock_live_allgamedata.json"))
+    ids = ["1243", "1080", "1195", "1058", "1048", "3081"]
+    pilot.receive_equipped(ids)
+    cards = ["1105", "1205", "1206", "1077"]
+    pilot.receive_cards([[key] for key in cards])
+    snap = pilot.snapshot["state"]
+    await page.evaluate(
+        """([snapshot,augments]) => {
+        state=snapshot; byID=augments; assets={};
+        state.damage={status:'read',deaths:4,current:6765,total:25362,best:18597,
+          records:[{death:4,seconds:317,damage:6765},{death:1,seconds:128,damage:18597}]};
+        window.reportState=()=>document.dispatchEvent(new CustomEvent('pilot-state',{detail:state}));
+        reportState();
+        $('mini').onclick();
+        chrome.webview.listener({data:'mouse-pass-active'});
+    }""",
+        [snap, {key: db["augments"][key] for key in [*ids, *cards]}],
+    )
+    for offers in [True, False]:
+        if offers:
+            assert await page.locator("#mini-offers .mini-card").count() == 4
+            assert "6,765" in await page.inner_text("#mini-title")
+            assert "25,362" in await page.inner_text("#mini-title")
+        else:
+            await page.evaluate("state.offers=[];reportState()")
+            assert await page.is_visible("#mini-damage")
+            assert await page.inner_text("#mini-current") == "6,765"
+            assert await page.inner_text("#mini-total") == "25,362"
+            assert await page.inner_text("#mini-count") == "已记 2/4"
+        for w, h in [
+            (300, 100),
+            (310, 164),
+            (390, 139),
+            (390, 174),
+            (390, 196),
+            (505, 245),
+            (560, 264),
+        ]:
+            await page.set_viewport_size({"width": w, "height": h})
+            assert await page.is_visible("#mini")
+            assert await page.locator("#mini-picks span.free, #mini-picks > span").count() == 6
+            assert await page.locator("#mini-route li").count() == 6
+            assert await page.evaluate("""() => {
+                const bar=$('mini-damage').hidden?$('mini-title'):$('mini-damage');
+                return bar.scrollWidth <= bar.clientWidth &&
+                    document.documentElement.scrollWidth<=innerWidth &&
+                    $('mini-item').getBoundingClientRect().bottom<=innerHeight &&
+                    $('mini-strip').inert;
+            }"""), (offers, w, h)
+            if os.getenv("PILOT_COMPONENT_SHOTS") and w in (505, 300):
+                await page.screenshot(path=ROOT / ".build" / f"damage-{offers}-{w}.png")
+    # Updates do not depend on the card cache changing.
+    await page.evaluate("state.damage.current=null;state.damage.status='missed';reportState()")
+    assert await page.inner_text("#mini-current") == "未读到"
+    assert await page.inner_text("#mini-total") == "25,362"
+    await page.evaluate("state.damage=null;reportState()")
+    assert await page.is_hidden("#mini-damage")
+    assert await page.is_visible("#mini-offers")
     await pilot.close()
 
 

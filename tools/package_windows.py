@@ -99,6 +99,7 @@ def check_defaults(root: Path):
             "show_card_scores",
             "windows_ocr_fallback",
             "enable_auto_record",
+            "enable_death_recap",
             "enable_auto_accept",
             "enable_quick_swap",
             "enable_ai",
