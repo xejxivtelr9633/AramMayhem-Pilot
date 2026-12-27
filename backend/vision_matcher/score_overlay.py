@@ -13,6 +13,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
 from typing import NamedTuple
 
+MAX_ROW_AGE = 0.9
+
 
 class Anchor(NamedTuple):
     key: str
@@ -33,6 +35,42 @@ class CardRow(NamedTuple):
         )
 
 
+class ScoreLayout:
+    """Hold only geometry while the same card row is still being measured."""
+
+    def __init__(self):
+        self.context = None
+        self.spans = {}
+        self.captured = self.height = self.bottom = 0
+
+    def align(self, context, captured, height, bottom, spans):
+        # Glow can move both inner edges inward while the card centres stay put.
+        # Compare to the original measurements, never to a drifting moving average.
+        # One outer centre can be reconstructed from a shortened contour if
+        # the panel hides part of the row. Judge the row by the other centres.
+        shifts = [
+            abs(sum(spans[i]) - sum(self.spans[i])) / 2 for i in self.spans.keys() & spans.keys()
+        ]
+        same_row = (
+            self.context == context
+            and 0 <= captured - self.captured <= MAX_ROW_AGE
+            and abs(height - self.height) <= 0.10 * self.height
+            and abs(bottom - self.bottom) <= 0.07 * self.height
+            and bool(shifts)
+            and median(shifts) <= 0.025 * self.height
+            and max(shifts) <= 0.09 * self.height
+        )
+        if not same_row:
+            self.context = context
+            self.height = height
+            self.bottom = bottom
+            self.spans.clear()
+        self.captured = captured
+        # Retain a gap during a reroll, but only return currently visible slots.
+        aligned = {i: self.spans.setdefault(i, edges) for i, edges in spans.items()}
+        return self.height, self.bottom, aligned
+
+
 def _calibrated_faces(boxes):
     """Use the spacing of three calibrated glyphs, independent of icon crop size."""
     if len(boxes) != 3:
@@ -46,7 +84,9 @@ def _calibrated_faces(boxes):
     return [(x, y - 0.195 * height, height) for x, y in zip(xs, ys, strict=True)]
 
 
-def locate_scores(view, monitor, band, faces, boxes, groups, captured) -> CardRow | None:
+def locate_scores(
+    view, monitor, band, faces, boxes, groups, captured, *, layout=None
+) -> CardRow | None:
     """Anchor to the *current* inner faces, never the previous four-card track."""
     if not view.active or not view.game or len(groups) not in (3, 4):
         return None
@@ -79,20 +119,39 @@ def locate_scores(view, monitor, band, faces, boxes, groups, captured) -> CardRo
     # End where the two straight rails turn into bevels. A single baseline
     # avoids stair steps from differing highlights or a reconstructed slot.
     bottom = round(median(top for _, top, _ in valid) + 0.924 * h)
-    height = max(28, round(0.103 * h))
-    y = bottom - height
-    inset = max(1, round(0.003 * h))
     measured = [right - left for left, right in rails.values()]
     fallback = median(measured) if measured else h * 345 / 640
-    positions = {}
-    for i, (face, choices) in enumerate(zip(centers, groups, strict=True)):
-        if face not in valid or len(choices) != 1:
+    spans = {}
+    for i, face in enumerate(centers):
+        if face not in valid:
             continue
         if i in rails:
             left, right = (band["left"] + edge for edge in rails[i])
         else:
             left, right = round(face[0] - fallback / 2), round(face[0] + fallback / 2)
-        positions[i] = (left + inset, right - left - 2 * inset)
+        spans[i] = (left, right)
+    if layout is not None:
+        context = (
+            view.game,
+            view.game_bounds,
+            monitor["left"],
+            monitor["top"],
+            monitor["width"],
+            monitor["height"],
+            len(groups),
+            bool(faces),
+        )
+        h, bottom, spans = layout.align(context, captured, h, bottom, spans)
+    # Apply the current IDs and occlusion after alignment. No former choice or
+    # temporary adjustment for a panel may leak into the next frame.
+    height = max(28, round(0.103 * h))
+    y = bottom - height
+    inset = max(1, round(0.003 * h))
+    positions = {
+        i: (left + inset, right - left - 2 * inset)
+        for i, (left, right) in spans.items()
+        if len(groups[i]) == 1
+    }
     # If a panel just grazes a corner, move the entire row together and
     # shorten it vertically if necessary. Never crop or shift just one side.
     low = bottom + math.ceil(0.013 * h)
@@ -125,7 +184,7 @@ def score_line(row: CardRow | None, state: dict, now: float) -> str | None:
     offers = state.get("offers", [])
     if (
         not row
-        or not 0 <= now - row.captured <= 0.9
+        or not 0 <= now - row.captured <= MAX_ROW_AGE
         or state.get("phase") != "IN_GAME"
         or state.get("mock")
         or state.get("reviewing")

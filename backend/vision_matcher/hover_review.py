@@ -147,7 +147,7 @@ class HoverReview:
             return None
         # No icon hint: WindowsTitles cannot use its approximate spelling
         # fallback here. Require a unique, exact catalog name.
-        result = self.titles.resolve(strip, None)
+        result = self.titles.resolve(strip, None, equipped=True)
         return getattr(result, "id", None)
 
     def poll(self, frame, sockets, slots, now):

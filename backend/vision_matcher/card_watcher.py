@@ -16,7 +16,7 @@ from backend.vision_matcher.equipped import EquippedReader, lower_hud
 from backend.vision_matcher.hover_review import INTERVAL, HoverReview
 from backend.vision_matcher.icon_indexer import IconIndex, get_index
 from backend.vision_matcher.roi_locator import ROIProfile, enable_dpi_awareness
-from backend.vision_matcher.score_overlay import locate_scores
+from backend.vision_matcher.score_overlay import ScoreLayout, locate_scores
 from backend.vision_matcher.template_matcher import MIN_SCORE, Hit, TemplateMatcher
 from backend.vision_matcher.window_guard import View, capture_view
 from backend.vision_matcher.windows_titles import ANVIL, WindowsTitles, title_gray, title_key
@@ -134,7 +134,9 @@ class CardWatcher:
     def reset(self, count=3, *, keep_layout=False):
         self.four_cards = "none"
         self.visible_row = ()
+        self.crop_row = ()
         self.labels = ()
+        self.score_layout = ScoreLayout()
         # A window move can race a reroll. Keep only the coordinates of the
         # known row, never the identities, images or confirmation history.
         if not keep_layout:
@@ -148,6 +150,34 @@ class CardWatcher:
         self.confirmed: list[Hit | None] = [None] * count
         self.shards = [False] * count
 
+    def _unchanged(self, n, value, key):
+        return (
+            self.hashes[n] is not None
+            and (self.hashes[n] ^ value).bit_count() <= 2
+            and self.keys[n] == key
+        )
+
+    def _crop_face(self, band, n, face, prior):
+        # A bright lower edge can shift the derived title strip off the text.
+        # Recheck the former crop against *this* capture before trusting it.
+        if (
+            prior is None
+            or face.hidden
+            or face == prior
+            or abs(face.x - prior.x) > 0.07 * prior.height
+            or abs(face.top - prior.top) > 0.07 * prior.height
+            or abs(face.height - prior.height) > 0.08 * prior.height
+        ):
+            return face
+        icon, title = prior.crops(band)
+        if (
+            icon.size
+            and title.size
+            and self._unchanged(n, dhash(icon), title_key(title_gray(title)))
+        ):
+            return prior
+        return face
+
     def process_band(self, band, height, *, cover=None):
         self.visible_row = ()
         self.four_cards = "none"
@@ -155,6 +185,7 @@ class CardWatcher:
         if self.four_positions and self.four_shape != shape:
             self.reset()
         labels, self.labels = self.labels, ()
+        prior, self.crop_row = self.crop_row, ()
         row = locate(band, height, cover=cover, previous=self.four_positions, labels=labels)
         if not row:
             if self.four_positions:
@@ -166,11 +197,20 @@ class CardWatcher:
         if shard_row(band, row):
             self.reset()
             return []
+        crops = (
+            [self._crop_face(band, i, face, prior[i]) for i, face in enumerate(row)]
+            if len(prior) == len(row) == len(self.hashes)
+            else row
+        )
         icons, titles = zip(
-            *((None, None) if face.hidden else face.crops(band) for face in row), strict=True
+            *((None, None) if face.hidden else face.crops(band) for face in crops), strict=True
         )
         hits = self.process(icons, titles)
         if any(hits):
+            self.crop_row = tuple(
+                face if hit and len(hit.candidates) == 1 else None
+                for face, hit in zip(crops, hits, strict=True)
+            )
             self.visible_row = tuple(face.measure_rails(band) for face in row)
         self.four_gap = 0
         if len(row) == 4 and not any(self.shards):
@@ -182,6 +222,14 @@ class CardWatcher:
         else:
             self.four_positions = ()
         return hits
+
+    def score_row(self, view, monitor, band, boxes, groups, captured):
+        row = locate_scores(
+            view, monitor, band, self.visible_row, boxes, groups, captured, layout=self.score_layout
+        )
+        # Mask exactly the rectangles sent to the overlay on the next capture.
+        self.labels = row.footprints(band) if row else ()
+        return row
 
     def process(self, slots, names=None) -> list[Hit | None]:
         count = len(slots)
@@ -197,11 +245,7 @@ class CardWatcher:
             value = dhash(crop)
             gray = title_gray(names[n]) if names is not None else None
             key = title_key(gray) if gray is not None else None
-            if (
-                self.hashes[n] is None
-                or (self.hashes[n] ^ value).bit_count() > 2
-                or self.keys[n] != key
-            ):
+            if not self._unchanged(n, value, key):
                 hit = self.matcher.match_slot(crop)
                 if gray is not None and self.titles:
                     hit = self.titles.resolve(gray, hit)
@@ -365,17 +409,9 @@ class ScreenWorker:
                             # Only this capture can place a label. The panel may retain
                             # previous choices during a reroll or a HUD review.
                             if self.on_score_row and current:
-                                labels = locate_scores(
-                                    view,
-                                    monitor,
-                                    band,
-                                    watcher.visible_row,
-                                    boxes,
-                                    current,
-                                    captured,
+                                labels = watcher.score_row(
+                                    view, monitor, band, boxes, current, captured
                                 )
-                                if labels:
-                                    watcher.labels = labels.footprints(band)
                             # Do not mistake a re-layout or a reroll for a selection.
                             waiting = (
                                 watcher.four_cards != "none" or watcher.four_gap

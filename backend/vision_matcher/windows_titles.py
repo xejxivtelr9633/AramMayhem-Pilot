@@ -43,8 +43,12 @@ class TitleCatalog:
             if key not in db.get("excluded_augments", ()):
                 self.names[canonical(card["name"])].append(key)
 
-    def exact(self, text: str, icon: Hit | None):
+    def exact(self, text: str, icon: Hit | None, *, equipped: bool = False):
         title = canonical(text)
+        # The equipped tooltip can prepend 已质变： to the actual reward.
+        # Prefer a real full name and keep 质变：混沌 and 升级：… intact.
+        if equipped and title not in self.names:
+            title = title.removeprefix("已质变")
         if not title:
             return None
         if title.endswith("碎片") or title == "属性锻造器":
@@ -186,12 +190,12 @@ class WindowsTitles:
             if self.on_status:
                 self.on_status(value)
 
-    async def _resolve(self, gray, hit):
+    async def _resolve(self, gray, hit, *, equipped):
         guesses = set()
         async with asyncio.timeout(0.25):
             for variant in _variants(gray):
                 text = await self.reader.read(variant)
-                key = self.catalog.exact(text, hit)
+                key = self.catalog.exact(text, hit, equipped=equipped)
                 if key:
                     return ANVIL if key == ANVIL else self.catalog.resolved(key)
                 if guess := self.catalog.supported_typo(text, hit):
@@ -202,7 +206,7 @@ class WindowsTitles:
             return None
         return hit
 
-    def resolve(self, gray: np.ndarray, hit: Hit | None):
+    def resolve(self, gray: np.ndarray, hit: Hit | None, *, equipped: bool = False):
         if hit and not hit.uncertain and len(hit.candidates) == 1 and hit.score >= TRUST_ICON:
             return hit
         if time.monotonic() < self.retry_at or not gray.size or gray.shape[0] < 8:
@@ -213,7 +217,7 @@ class WindowsTitles:
             if self.reader is None:
                 self.reader = self.factory()
                 self.runner = asyncio.Runner()
-            result = self.runner.run(self._resolve(gray, hit))
+            result = self.runner.run(self._resolve(gray, hit, equipped=equipped))
             self._status("ready")
             return result
         except NoChineseLanguage:
