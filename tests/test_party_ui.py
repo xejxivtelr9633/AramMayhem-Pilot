@@ -4,8 +4,10 @@ No app process, HTTP listener, game, desktop input or external rendezvous is use
 """
 
 import asyncio
+import json
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -135,6 +137,89 @@ def pair_stub(hub, trace):
             return {"error": str(error)}
 
     return request
+
+
+async def test_six_digit_internet_room_with_in_memory_signaling():
+    edge = Path(os.environ.get("PROGRAMFILES(X86)", ".")) / "Microsoft/Edge/Application/msedge.exe"
+    if not edge.is_file():
+        pytest.skip("optional headless Edge component checks")
+    sockets, registrations, messages, errors, lan = {}, [], [], [], []
+
+    def broker(ws):
+        uri = urlsplit(ws.url)
+        assert uri.hostname == "0.peerjs.com" and uri.path == "/peerjs"
+        pid = parse_qs(uri.query)["id"][0]
+        registrations.append(pid)
+        if len(registrations) == 1:
+            ws.send('{"type":"ID-TAKEN"}')
+            return
+        sockets[pid] = ws
+
+        def message(raw):
+            data = json.loads(raw)
+            messages.append(data)
+            if data["type"] == "HEARTBEAT":
+                return
+            sockets[data["dst"]].send(json.dumps({**data, "src": pid}))
+
+        ws.on_message(message)
+        ws.send('{"type":"OPEN"}')
+
+    async with playwright.async_playwright() as pw:
+        browser = await pw.chromium.launch(channel="msedge", headless=True)
+        try:
+            context = await browser.new_context(
+                viewport={"width": 360, "height": 680}, locale="zh-CN"
+            )
+            await context.route("**/*", lambda route: route.abort())
+            await context.route_web_socket("**/*", broker)
+            host, guest, overflow = await asyncio.gather(
+                *(make_page(context, pair_stub(PairHub(), lan), errors) for _ in range(3))
+            )
+            for page in (host, guest, overflow):
+                await page.evaluate("""()=>{
+                  const rtc=window.RTCPeerConnection, rng=crypto.getRandomValues.bind(crypto);
+                  let digit=5;
+                  crypto.getRandomValues=x=>x.length===1?x.fill(++digit):rng(x);
+                  window.RTCPeerConnection=class extends rtc {
+                    constructor(config) {
+                      if(!config.iceServers[0].urls.every(url=>url.startsWith("stun:"))) throw Error("relay");
+                      super({iceServers:[]});
+                    }
+                  };
+                }""")
+            await guest.evaluate("""()=>{$('party-open').click();$('party-join').click();
+              $('party-code').value='12345'; $('party-form').requestSubmit()}""")
+            assert "6 位" in await guest.locator("#party-result").text_content()
+            assert await guest.evaluate("""()=>{
+              const clip=new DataTransfer();clip.setData('text/plain','12345678901234567890');
+              $('party-code').dispatchEvent(new ClipboardEvent('paste',{clipboardData:clip,cancelable:true}));
+              return !$('party-code').value;
+            }""")
+            assert not registrations and not lan
+            code = await host_room(host, 2, internet=True)
+            assert code == "000007"
+            assert registrations == ["amp2-room-000006", "amp2-room-000007"]
+            assert await host.locator("#party-address").is_hidden()
+            await join(guest, code, 1, internet=True)
+            await wait_size(host, 2)
+            await wait_size(guest, 2)
+            await guest.evaluate("v=>testFrame(v)", recap(10000))
+            await host.wait_for_function("()=>$('party-rows').innerText.includes('12,000')")
+            await join(overflow, code, 2, internet=True)
+            await overflow.wait_for_function("()=>$('party-result').textContent.includes('已满')")
+            assert await host.locator("#party-rows tr").count() == 2
+            wire = json.dumps(messages, ensure_ascii=False)
+            assert all(m["type"] in {"HEARTBEAT", "OFFER", "ANSWER"} for m in messages)
+            assert not any(
+                v in wire
+                for v in ("NEVER_SHARE", "房主甲", "玩家1", "records", '"rate"', '"total"')
+            )
+            await host.evaluate("()=>{$('party-leave').click();$('party-leave').click()}")
+            await wait_size(guest, 0)
+            assert not errors and not lan
+        finally:
+            await browser.close()
 
 
 async def test_full_party_consistency_and_defensive_inputs():
