@@ -262,3 +262,9 @@ python tools/build_windows.py --wheels .build/win-wheels
 单文件版先核对内嵌 ZIP，再解压到用户版本目录。以 ARAM_MAYHEM_HOME 指向用户配置目录，以 ARAM_MAYHEM_DATA 指向版本目录之外的 data。首次下载须经用户确认。校验数据和静态字典后可以离线使用。图标未全部到位时可手动同步。识别索引在本机根据可用图标生成。开发阶段可以指定 ARAM_MAYHEM_DATA 引用已获准使用的缓存，无须将它复制到源码仓库。
 
 测试服务端进程、浏览器或桌面握手会启动相应组件。只检查构建时请执行上面的发布检查，不运行 test_desktop、test_browser 或自检 EXE。关于发版与验签请参阅 [Code signing policy](../CODE_SIGNING.md)。
+
+### 组队联调
+
+常规构建将工作流的 `test_room` 留空。构建机在回环地址核对打包内的 UDP 发现、TCP 配对、满员和释放席位。普通 pytest 在内存里替代配对交换，不联网注册房间。
+
+只有手动核对跨网络直连时，才填写自己控制的临时测试房间的 6 位码。该分支只运行隔离的浏览器组件测试，不打包。配对使用公共 PeerServer 协议，测试双方仅交换约定的模拟数值，详见 [跨网络测试](../tests/check_party_direct.py)。工作流输入可能被查看，请勿使用真实对局码。不要记录地址、信令、访问令牌或个人信息。

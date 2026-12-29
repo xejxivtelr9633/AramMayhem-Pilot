@@ -1,12 +1,35 @@
 name: Windows x64 · manual build
 on:
   workflow_dispatch:
+    inputs:
+      test_room:
+        description: 'Optional synthetic six-digit WebRTC test room. Leave empty to build.'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
+  check-direct:
+    if: inputs.test_room != ''
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install the isolated browser test driver
+        run: python -m pip install --only-binary=:all: playwright==1.66.0
+      - name: Verify synthetic cross-network room from Edge
+        run: python -B tests/check_party_direct.py
+
   build:
+    if: inputs.test_room == ''
     runs-on: windows-2025
     timeout-minutes: 30
     env:

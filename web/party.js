@@ -4,14 +4,14 @@
   const D = PartyData, $p = key => document.getElementById("party-" + key);
   const modal = $p("dialog");
   const format = n => n == null ? "—" : n.toLocaleString("zh-CN");
-  const formatCode = code => code.match(/.{1,4}/g).join("-");
+  const digits = value => value.normalize("NFKC").replace(/[\s-]/g,"");
   const text = (tag,value,cls) => {
     const node = document.createElement(tag);
     node.textContent = value;
     if (cls) node.className = cls;
     return node;
   };
-  let frame = state, mode = "create", link, busy = false, profile, saving = false;
+  let frame = state, mode = "create", internet = true, link, busy = false, profile, saving = false;
   let rotation, page = 0, lastView = "", leaveUntil = 0;
   $p("name").value = "玩家" + String(crypto.getRandomValues(new Uint16Array(1))[0]%10000).padStart(4,"0");
   for (let n=2;n<=10;n++) $p("capacity").add(new Option(n+" 人",String(n)));
@@ -32,6 +32,7 @@
       " = " + format(D.scale(total,rate)) + "　仅改变房间显示";
   }
   async function adapters() {
+    if (internet || mode!=="create") return;
     const select = $p("address");
     try {
       const {addresses} = await panelPost("party/interfaces",{});
@@ -56,11 +57,18 @@
   function reflect() {
     const room = !!link?.ready, creating = mode === "create";
     $p("modes").hidden = room;
+    $p("network").hidden = room;
+    $p("online").setAttribute("aria-pressed",String(internet));
+    $p("lan").setAttribute("aria-pressed",String(!internet));
+    $p("privacy").textContent = (internet ?
+      "成员直连房主。PeerJS 协助配对，小米和 Cloudflare 的 STUN 服务协助获取网络地址。只交换连接信息，直连失败不走中继。" :
+      "只在可信局域网内查找房间，成员直连房主。双方请选择局域网直连。") +
+      "房间内共享昵称、系数、折算伤害与记录状态。请勿公开组队码。";
     $p("create").setAttribute("aria-pressed",String(creating));
     $p("join").setAttribute("aria-pressed",String(!creating));
     $p("connect").hidden = room || creating;
     $p("host").hidden = !creating;
-    $p("adapter").hidden = room;
+    $p("adapter").hidden = room || internet;
     $p("room").hidden = !room;
     $p("leave").hidden = !(room || busy);
     $p("leave").textContent = !room ? "取消" : creating ? "解散房间" : "退出房间";
@@ -69,8 +77,9 @@
     $p("submit").textContent = busy ? (room ? "应用中…" : "正在连接…") :
       room ? "应用设置" : creating ? "创建房间" : "加入房间";
     if (room) {
-      $p("invite").value = formatCode(link.auth.code);
-      $p("role").textContent = creating ? "我的房间 · 房主" : "已加入房间";
+      $p("invite").value = link.auth.code;
+      $p("role").textContent = (internet ? "异地直连" : "局域网直连") +
+        (creating ? " · 房主" : " · 已加入");
       $p("occupancy").textContent = link.members.length + " / " + link.capacity + " 人";
     }
     preview();
@@ -209,6 +218,26 @@
     if (tab === "join") $p("code").focus();
     else adapters();
   };
+  for (const tab of ["online","lan"]) $p(tab).onclick = () => {
+    internet = tab === "online";
+    note();
+    reflect();
+    adapters();
+    if (mode==="join") $p("code").focus();
+  };
+  $p("code").addEventListener("paste",event=>{
+    const raw = event.clipboardData?.getData("text/plain");
+    if (!raw) return;
+    // A long/legacy code must not be silently truncated into another room's code.
+    const input = digits(raw);
+    event.preventDefault();
+    if (!/^[0-9]{6}$/.test(input)) {
+      $p("code").value = "";
+      return note("请粘贴 6 位数字组队码，双方需使用新版。",true);
+    }
+    $p("code").value = input;
+    note();
+  });
   $p("rate").oninput = preview;
   $p("copy").onclick = async () => {
     const field = $p("invite");
@@ -262,10 +291,10 @@
       finally { if (current === link) { busy=false; reflect(); } }
       return;
     }
-    const code = $p("code").value.normalize("NFKC").replace(/[\s-]/g,"").toUpperCase();
+    const code = digits($p("code").value);
     const address = $p("address").value;
-    if (mode === "join" && !/^[A-Z2-7]{20}$/.test(code)) return note("请粘贴完整的 20 位组队码。",true);
-    if (mode === "create" && !address) return note("请先选择可用的局域网地址。",true);
+    if (mode === "join" && !/^[0-9]{6}$/.test(code)) return note("请输入 6 位数字组队码。",true);
+    if (mode === "create" && !internet && !address) return note("请先选择可用的局域网地址。",true);
     profile = {name,rate};
     busy = true;
     note(mode === "create" ? "正在创建房间…" : "正在与房主建立点对点连接…");
@@ -284,7 +313,7 @@
     reflect();
     paint();
     try {
-      await current.start(mode === "create" ? {op:mode,capacity,address} : {op:mode,code});
+      await current.start(mode === "create" ? {op:mode,capacity,address,internet} : {op:mode,code,internet});
     } catch (e) {
       if (link === current) reset(e instanceof PartyLink.Problem ? e.message : "连接失败，请检查网络和 WebView2。",true);
     }

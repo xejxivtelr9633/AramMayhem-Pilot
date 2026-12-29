@@ -6,7 +6,7 @@ Windows x64 本地桌面助手，面向国服常规海克斯大乱斗。选人�
 
 ## 下载与首次使用
 
-**组队测试版 [v0.16.0-beta.1](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/tag/v0.16.0-beta.1)** 单独下载，不会通过正式版更新推送。所有成员使用同一测试版，在可信局域网内通过组队码加入，房主可设 2～10 人。每人独立开启阵亡伤害记录并设置系数，房间只汇总各自读到的输出。详见[组队操作和网络限制](docs/guide.md#组队伤害测试版)。测试版同样未签名，请保留原版 EXE 并核对测试版发布页的摘要。
+**组队测试版 [v0.16.0-beta.2](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/tag/v0.16.0-beta.2)** 单独下载，不会通过正式版更新推送。所有成员使用同一测试版，选择相同的连接方式，用 6 位数字码直连房主，房主可设 2～10 人。每人独立开启阵亡伤害记录并设置系数，房间只汇总各自读到的输出。详见[组队操作和网络限制](docs/guide.md#组队伤害测试版)。测试版同样未签名，请保留原版 EXE 并核对测试版发布页的摘要。
 
 从 [GitHub 正式版](https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/latest)下载 `AramMayhem-Pilot.exe`。下载困难时可用 [GH-Proxy 备用下载](https://gh-proxy.org/https://github.com/xejxivtelr9633/AramMayhem-Pilot/releases/latest/download/AramMayhem-Pilot.exe)。EXE 未签名，运行前请用 PowerShell 计算 SHA-256，并与 GitHub 发布页上的对应版本核对。
 
@@ -27,7 +27,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\AramMayhem-Pilot.exe
 
 ## 核心功能
 
-- v0.16.0-beta.1 新增「组队」。大窗显示成员的伤害系数、折算本次、折算累计和记录次数。小窗轮播折算累计。改系数后全房同步重算，本机原始伤害和游戏数据保持不变。
+- v0.16.0-beta.2 将组队码缩短为 6 位数字，支持异地直连与局域网直连。异地配对使用公共信令及 STUN 服务，仅在直连成功时同步，不提供中继。大窗显示成员的伤害系数、折算本次、折算累计和记录次数。小窗轮播折算累计。改系数后全房同步重算，本机原始伤害和游戏数据保持不变。
 
 - v0.15.2 修复选海克斯时评分条随卡框光效反复收缩的问题。三选一和四选一都保持整排位置稳定，重抽后按新卡更新推理值和胜率。
 

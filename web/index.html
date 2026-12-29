@@ -16,6 +16,7 @@
   <script defer src="/web/updates.js"></script>
   <script defer src="/web/vision.js"></script>
   <script defer src="/web/party-data.js"></script>
+  <script defer src="/web/party-direct.js"></script>
   <script defer src="/web/party-link.js"></script>
   <script defer src="/web/party.js"></script>
 </head>
@@ -271,6 +272,10 @@
           <button type="button" id="party-create" aria-pressed="true">创建房间</button>
           <button type="button" id="party-join" aria-pressed="false">加入房间</button>
         </div>
+        <div id="party-network" class="segments" role="group" aria-label="连接方式">
+          <button type="button" id="party-online" aria-pressed="true">异地直连</button>
+          <button type="button" id="party-lan" aria-pressed="false">局域网直连</button>
+        </div>
         <div id="party-room" hidden>
           <div class="party-line"><b id="party-role"></b><span id="party-occupancy"></span></div>
           <label for="party-invite">组队码</label>
@@ -280,8 +285,9 @@
           </div>
         </div>
         <div id="party-connect" hidden>
-          <label for="party-code">组队码</label>
-          <input id="party-code" placeholder="粘贴房主发来的组队码" maxlength="48" spellcheck="false">
+          <label for="party-code">6 位数字组队码</label>
+          <input id="party-code" type="text" placeholder="输入房主发来的 6 位数字" inputmode="numeric"
+                 autocomplete="off" pattern="[0-9]{6}" maxlength="6" spellcheck="false">
         </div>
         <div id="party-host">
           <div id="party-adapter">
@@ -312,7 +318,7 @@
           <button type="button" id="party-record-switch">开启记录</button></div>
         <p>每人需单独开启。阵亡时用 Windows 识别左上角回放，只累计读到的本人输出。</p>
       </div>
-      <p class="party-privacy" id="party-privacy">仅限可信局域网。房主与成员直连，同步昵称、系数、折算伤害和记录状态。组队码含房主内网地址，请勿公开。</p>
+      <p class="party-privacy" id="party-privacy"></p>
       <p id="party-result" role="status" hidden></p>
       <div class="party-line party-actions">
         <button class="button" id="party-leave" type="button" hidden>退出房间</button>
@@ -531,7 +537,7 @@
     <span>统计由 <a href="https://github.com/czgreat/aramhex-data" target="_blank" rel="noopener noreferrer">czgreat/aramhex-data</a> 提供，已筛选、归一并合并 · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">署名－非商业性使用 4.0</a> · <a href="https://www.communitydragon.org/" target="_blank" rel="noopener noreferrer">CommunityDragon</a></span>
     <button type="button" id="profile-folder" hidden>打开配置目录</button>
     <span id="freshness"></span>
-    <span class="legal">本项目独立开发，未经拳头游戏或腾讯认可，不代表其观点。相关游戏内容与商标归各权利人所有。<a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">代码许可 MITNC-1.1</a> · <a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/THIRD_PARTY.md" target="_blank" rel="noopener noreferrer">第三方授权</a> · <a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/v0.16.0-beta.1/PRIVACY.md" target="_blank" rel="noopener noreferrer">隐私说明</a></span>
+    <span class="legal">本项目独立开发，未经拳头游戏或腾讯认可，不代表其观点。相关游戏内容与商标归各权利人所有。<a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">代码许可 MITNC-1.1</a> · <a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/THIRD_PARTY.md" target="_blank" rel="noopener noreferrer">第三方授权</a> · <a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/v0.16.0-beta.2/PRIVACY.md" target="_blank" rel="noopener noreferrer">隐私说明</a></span>
   </footer>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>

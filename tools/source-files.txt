@@ -72,6 +72,7 @@ rust/engine/src/lib.rs
 rust/engine/src/port.rs
 start.cmd
 tests/__init__.py
+tests/check_party_direct.py
 tests/check_party_wire.py
 tests/conftest.py
 tests/fixtures/build_cases.json
@@ -146,6 +147,7 @@ web/dashboard.css
 web/index.html
 web/mark.svg
 web/party-data.js
+web/party-direct.js
 web/party-link.js
 web/party.css
 web/party.js

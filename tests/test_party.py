@@ -1,9 +1,9 @@
 """Rendezvous and local API tests. No listener, game, external service or desktop is started."""
 
 import asyncio
-import base64
+import re
 from concurrent.futures import ThreadPoolExecutor
-from ipaddress import IPv4Address
+from ipaddress import IPv4Network
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -21,6 +21,7 @@ SDP = (
 )
 CREATE = {"op": "create", "capacity": 5}
 ADDRESS = "192.168.123.4"
+NETWORK = IPv4Network("192.168.123.0/24")
 
 
 def command(who, op, **kw):
@@ -35,6 +36,41 @@ def invite(host):
 def test_capacity_bounds(limit):
     with pytest.raises(PairError, match="capacity"):
         PairHub().handle({"op": "create", "capacity": limit})
+
+
+def test_short_code_leading_zeroes_collision_and_expiry(monkeypatch):
+    draws = iter([8, 8, 85, 8, 85, 999999])
+    monkeypatch.setattr("backend.party_hub.secrets.randbelow", lambda _: next(draws))
+    hub = PairHub()
+    a = hub.handle(CREATE)
+    b = hub.handle(CREATE)
+    assert (a["code"], b["code"]) == ("000008", "000085")
+    hub.handle(command(a, "leave"))
+    assert hub.handle(CREATE)["code"] == "999999"
+    assert hub.handle(invite(b))["code"] == "000085"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        123456,
+        None,
+        True,
+        "",
+        "12345",
+        "1234567",
+        "12345A",
+        "\uff11\uff12\uff13\uff14\uff15\uff16",
+        "ZZZZZZZZZZZZZZZZZZZZ",
+        "000000\n",
+        "123 456",
+    ],
+)
+async def test_incorrect_invitation_not_sent(code, monkeypatch):
+    find = AsyncMock()
+    monkeypatch.setattr(party, "discover", find)
+    assert await party.PartyRendezvous().respond(invite({"code": code})) == {"error": "code"}
+    find.assert_not_called()
 
 
 def test_seats_include_host_in_atomic_join():
@@ -145,9 +181,9 @@ def test_signaling_carries_no_profiles_or_game_frames(extra):
 async def test_lan_never_connects_to_arbitrary_public_or_loopback_addresses(ip, monkeypatch):
     dial = AsyncMock()
     monkeypatch.setattr(asyncio, "open_connection", dial)
-    code = base64.b32encode(IPv4Address(ip).packed + b"x" * 9).decode()[:20]
-    result = await party.PartyRendezvous().respond(invite({"code": code}))
-    assert result == {"error": "code"}
+    monkeypatch.setattr(party, "discover", AsyncMock(return_value=ip))
+    result = await party.PartyRendezvous().respond(invite({"code": "123456"}))
+    assert result == {"error": "address"}
     dial.assert_not_called()
 
 
@@ -160,18 +196,93 @@ def stream(blob):
     return reader, writer
 
 
+def test_discovery_is_scoped_and_matching_a_single_random_request():
+    beacon = party.Beacon("000123", NETWORK)
+    tx = Mock()
+    beacon.connection_made(tx)
+    group_nonce = bytes(range(16))
+    query = party.packet(party.FIND, group_nonce, "000123")
+    reply = party.packet(party.HERE, group_nonce, "000123")
+    assert b"000123" not in query and len(query) == len(reply)
+    beacon.datagram_received(party.packet(party.FIND, group_nonce, "000124"), (ADDRESS, 4000))
+    beacon.datagram_received(query, ("192.168.55.1", 4000))
+    beacon.datagram_received(query, (ADDRESS, 53))
+    beacon.datagram_received(query[:-1], (ADDRESS, 4000))
+    tx.sendto.assert_not_called()
+    beacon.datagram_received(query, (ADDRESS, 4000))
+    tx.sendto.assert_called_once_with(reply, (ADDRESS, 4000))
+    seen = set()
+    replies = party.Replies(reply, NETWORK, seen)
+    replies.datagram_received(
+        party.packet(party.HERE, bytes(16), "000123"), (ADDRESS, party.LAN_PORT)
+    )
+    replies.datagram_received(reply, ("192.168.55.1", party.LAN_PORT))
+    replies.datagram_received(reply, (ADDRESS, 80))
+    assert not seen
+    for _ in range(2):
+        replies.datagram_received(reply, (ADDRESS, party.LAN_PORT))
+    assert seen == {ADDRESS}
+
+
+@pytest.mark.parametrize("count,error", [(0, "missing"), (1, ""), (2, "collision")])
+async def test_discovery_conflicting_rooms_do_not_autojoin(count, error, monkeypatch):
+    monkeypatch.setattr(party, "networks", lambda: {ADDRESS: NETWORK})
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    transport = Mock()
+
+    def connect(factory, **kwargs):
+        assert kwargs["local_addr"] == (ADDRESS, 0)
+        rx = factory()
+
+        def respond(data, peer):
+            assert peer == (str(NETWORK.broadcast_address), party.LAN_PORT)
+            for n in range(count):
+                rx.datagram_received(
+                    party.packet(party.HERE, data[5:21], "987654"),
+                    (f"192.168.123.{n + 10}", party.LAN_PORT),
+                )
+
+        transport.sendto.side_effect = respond
+        return transport, rx
+
+    monkeypatch.setattr(
+        asyncio.get_running_loop(), "create_datagram_endpoint", AsyncMock(side_effect=connect)
+    )
+    if error:
+        with pytest.raises(PairError, match=error):
+            await party.discover("987654")
+    else:
+        assert await party.discover("987654") == "192.168.123.10"
+    transport.close.assert_called_once()
+
+
+async def test_udp_setup_failure_cleans_up_tcp_listener(monkeypatch):
+    monkeypatch.setattr(party, "networks", lambda: {ADDRESS: NETWORK})
+    server = Mock(wait_closed=AsyncMock())
+    monkeypatch.setattr(asyncio, "start_server", AsyncMock(return_value=server))
+    monkeypatch.setattr(party, "listen", AsyncMock(side_effect=OSError()))
+    service = party.PartyRendezvous()
+    assert await service.respond(CREATE | {"address": ADDRESS}) == {"error": "port"}
+    server.close.assert_called_once()
+    assert service.server is None and not service.hub.rooms
+
+
 async def test_lan_wire_only_exposes_guest_pairing_and_shuts_down(monkeypatch):
     server = Mock(wait_closed=AsyncMock())
     start = AsyncMock(return_value=server)
     monkeypatch.setattr(asyncio, "start_server", start)
-    monkeypatch.setattr(party, "interfaces", lambda: [ADDRESS])
+    monkeypatch.setattr(party, "networks", lambda: {ADDRESS: NETWORK})
+    beacon = Mock()
+    monkeypatch.setattr(party, "listen", AsyncMock(return_value=beacon))
+    monkeypatch.setattr(party, "discover", AsyncMock(return_value=ADDRESS))
     service = party.PartyRendezvous()
     start.assert_not_called()
     assert (await service.respond(CREATE | {"address": "0.0.0.0"})) == {"error": "address"}
     host = await service.respond(CREATE | {"address": ADDRESS})
     try:
         assert start.call_args.args[1:] == (ADDRESS, party.LAN_PORT)
-        assert len(host["code"]) == 20 and party.lan_target(host["code"]) == ADDRESS
+        assert re.fullmatch("[0-9]{6}", host["code"])
+        party.listen.assert_awaited_once_with(host["code"], NETWORK)
         assert (await service.respond(CREATE | {"address": ADDRESS})) == {"error": "busy"}
         for message in (CREATE, command(host, "poll", active=[]), command(host, "leave")):
             reader, writer = stream(party.pack(message))
@@ -183,6 +294,12 @@ async def test_lan_wire_only_exposes_guest_pairing_and_shuts_down(monkeypatch):
         monkeypatch.setattr(asyncio, "open_connection", dial)
         client = party.PartyRendezvous()
         guest = await client.respond(invite(host))
+        assert (await client.respond(command(guest, "poll") | {"token": "0" * 48})) == {
+            "error": "expired"
+        }
+        dial.return_value = stream(party.pack({"sdp": SDP}))
+        assert (await client.respond(command(guest, "poll")))["sdp"] == SDP
+        party.discover.assert_awaited_once_with(host["code"])
         assert dial.call_args.args == (ADDRESS, party.LAN_PORT)
         assert (await service.respond(command(host, "poll", active=[])))["peers"][0]["id"] == guest[
             "id"
@@ -190,6 +307,7 @@ async def test_lan_wire_only_exposes_guest_pairing_and_shuts_down(monkeypatch):
         assert await service.respond(command(host, "leave")) == {}
         assert service.server is None and service.reaper is None
         server.close.assert_called_once()
+        beacon.close.assert_called_once()
     finally:
         await service.close()
 

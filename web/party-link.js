@@ -4,7 +4,6 @@
 // rendezvous endpoint. The guest starts the connection, the host owns the board.
 const PartyLink = (() => {
   const D = PartyData, CHANNEL = "pilot.damage.v1";
-  const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
   const errors = Object.freeze({
     invalid:"组队请求无效，请确认大家使用相同版本。", code:"组队码有误，请重新粘贴。",
     capacity:"房间人数须为 2～10 人，含房主。", full:"房间已满，请联系房主调整人数。",
@@ -13,6 +12,11 @@ const PartyLink = (() => {
     sdp:"无法建立数据通道，请更新 WebView2 后重试。", gone:"对方已离开。",
     network:"无法联系房主，请核对组队码、网络和防火墙设置。",
     timeout:"未能与房主直连，请检查双方的专用网络防火墙和局域网设备隔离设置。",
+    broker:"未能连接公共配对服务。请检查网络，或在同一局域网下选择局域网模式。",
+    taken:"组队码已被占用，请重试。",
+    direct:"当前网络无法直连房主。请双方更换网络后再试，助手不使用中继。",
+    missing:"没有找到房间。请确认组队码和联网方式一致，房主仍在线。",
+    collision:"局域网内有相同组队码，为避免误入，请让房主重新建房。",
     unsupported:"当前环境不支持点对点连接，请更新 WebView2。",
     closed:"房主已解散房间。", dropped:"与房主的直连已断开，请重新加入。",
     address:"当前没有可用的局域网地址，请检查网卡。",
@@ -35,15 +39,23 @@ const PartyLink = (() => {
   }
   async function description(pc) {
     await pc.setLocalDescription();
-    if (pc.iceGatheringState !== "complete") {
-      const completed = new Promise(resolve => {
-        pc.onicegatheringstatechange = () => {
-          if (pc.iceGatheringState === "complete") resolve();
-        };
-      });
-      await Promise.race([completed,delay(3200)]);
-      pc.onicegatheringstatechange = null;
-    }
+    // A slow second STUN provider must not hold up a usable public candidate.
+    await new Promise(resolve => {
+      let grace;
+      const finish = () => {
+        clearTimeout(deadline);
+        clearTimeout(grace);
+        pc.onicecandidate = pc.onicegatheringstatechange = null;
+        resolve();
+      };
+      const check = () => {
+        if (pc.iceGatheringState === "complete" || pc.signalingState === "closed") finish();
+        else if (!grace && pc.localDescription?.sdp.includes(" typ srflx ")) grace = setTimeout(finish,180);
+      };
+      const deadline = setTimeout(finish,3600);
+      pc.onicecandidate = pc.onicegatheringstatechange = check;
+      check();
+    });
     const sdp = pc.localDescription?.sdp;
     if (!sdp || sdp.length > 8192) throw new Problem("sdp");
     return sdp;
@@ -56,6 +68,7 @@ const PartyLink = (() => {
       this.failed = failed;
       this.closed = false;
       this.peers = new Map();
+      this.refusals = new Map();
       this.members = [];
       this.warning = "";
       this.capacityRevision = 0;
@@ -64,6 +77,24 @@ const PartyLink = (() => {
     async start(options) {
       if (!window.RTCPeerConnection) throw new Problem("unsupported");
       this.host = options.op === "create";
+      if (options.internet) {
+        this.broker = new PartyDirect.Broker(this.host,{
+          offer:(id,offer) => {
+            if (this.closed || !this.ready || this.peers.has(id) || this.refusals.has(id)) return;
+            const full = this.peers.size + 1 >= this.capacity;
+            if (full && this.refusals.size >= 2) return;
+            this.answer({id,offer,full});
+          },
+          answer:async sdp => {
+            if (this.closed) return;
+            try { await this.guest.setRemoteDescription({type:"answer",sdp}); }
+            catch { this.fail(new Problem("protocol")); }
+          },
+          fail:code => this.fail(new Problem(code)),
+          status:warning => { this.warning=warning; this.changed(); }
+        });
+      }
+      delete options.internet;
       let pc;
       if (!this.host) {
         pc = this.guest = this.connection();
@@ -72,27 +103,41 @@ const PartyLink = (() => {
         if (this.closed) return;
         this.attach("host",pc,channel);
       }
-      const reply = await signal(options);
+      const reply = this.broker ? await this.broker.reserve(options.code) : await signal(options);
       this.auth = {code:reply.code,id:reply.id,token:reply.token};
       if (this.closed) {
-        signal({...this.auth,op:"leave"}).catch(() => {});
+        if (!this.broker) signal({...this.auth,op:"leave"}).catch(() => {});
         return;
       }
-      this.capacity = reply.capacity;
+      this.capacity = this.broker ? options.capacity : reply.capacity;
       this.lastSignal = performance.now();
       if (this.host) {
         this.ready = true;
         this.broadcast();
+      } else if (this.broker) {
+        this.broker.sendDescription("OFFER",reply.id,options.sdp);
+        this.waitAnswer = setTimeout(() => {
+          if (!this.closed && !this.broker.closed) this.fail(new Problem("missing"));
+        },12000);
       }
       this.ticker = setInterval(() => this.pulse(),4000);
-      this.poll();
+      if (!this.broker) this.poll();
     }
     connection() {
-      return new RTCPeerConnection({iceServers:[]});
+      return new RTCPeerConnection({
+        iceServers:this.broker ? [{urls:["stun:stun.miwifi.com:3478","stun:stun.cloudflare.com:3478"]}] : []
+      });
     }
     async resize(capacity) {
       if (!this.host || this.closed) throw new Problem("denied");
+      if (!Number.isInteger(capacity) || capacity<2 || capacity>10) throw new Problem("capacity");
       if (capacity < this.members.length) throw new Problem("occupied");
+      if (this.broker) {
+        if (capacity <= this.peers.size) throw new Problem("occupied");
+        this.capacity = capacity;
+        this.broadcast();
+        return;
+      }
       this.resizing = true;
       try {
         const result = await signal({...this.auth,op:"resize",capacity});
@@ -149,20 +194,45 @@ const PartyLink = (() => {
       }
       if (!this.closed) this.timer = setTimeout(() => this.poll(),ms);
     }
-    async answer({id,offer}) {
+    async answer({id,offer,full=false}) {
       let p;
       try {
         const pc = this.connection();
-        p = this.attach(id,pc);
-        pc.ondatachannel = e => {
-          if (p.channel || e.channel.label !== CHANNEL) return e.channel.close();
-          this.bind(id,p,e.channel);
-        };
+        if (full) {
+          // No seat or scoreboard access. Tell the joining peer directly without
+          // placing room state or application messages on the public socket.
+          const finish = () => {
+            if (this.refusals.get(id)!==finish) return;
+            clearTimeout(timer);
+            this.refusals.delete(id);
+            pc.close();
+          };
+          const timer = setTimeout(finish,14500);
+          this.refusals.set(id,finish);
+          pc.onconnectionstatechange = () => {
+            if (["closed","failed","disconnected"].includes(pc.connectionState)) finish();
+          };
+          pc.ondatachannel = ({channel}) => {
+            if (channel.label!==CHANNEL) return channel.close();
+            channel.onclose = channel.onerror = finish;
+            const reply = () => this.send({channel},{type:"full"});
+            if (channel.readyState==="open") reply();
+            else channel.onopen = reply;
+          };
+        } else {
+          p = this.attach(id,pc);
+          pc.ondatachannel = e => {
+            if (p.channel || e.channel.label !== CHANNEL) return e.channel.close();
+            this.bind(id,p,e.channel);
+          };
+        }
         await pc.setRemoteDescription({type:"offer",sdp:offer});
         const sdp = await description(pc);
-        if (this.peers.get(id) !== p) return;
-        await signal({...this.auth,op:"answer",peer:id,sdp});
+        if (full ? !this.refusals.has(id) : this.peers.get(id) !== p) return;
+        if (this.broker) this.broker.sendDescription("ANSWER",id,sdp);
+        else await signal({...this.auth,op:"answer",peer:id,sdp});
       } catch {
+        if (full) this.refusals.get(id)?.();
         if (p) this.remove(id,p);
       }
     }
@@ -178,9 +248,12 @@ const PartyLink = (() => {
     bind(id,p,channel) {
       p.channel = channel;
       channel.onclose = channel.onerror = () => this.remove(id,p);
-      channel.onopen = () => {
-        if (!this.host) this.send(p,{type:"me",row:this.profile});
+      const opened = () => {
+        if (this.host && this.broker) this.send(p,{type:"ready"});
+        if (!this.host && !this.broker) this.send(p,{type:"me",row:this.profile});
       };
+      if (channel.readyState==="open") opened();
+      else channel.onopen = opened;
       channel.onmessage = event => {
         if (this.closed || this.peers.get(id) !== p) return;
         const now = performance.now();
@@ -191,6 +264,15 @@ const PartyLink = (() => {
         let data;
         try { data = JSON.parse(text); }
         catch { return this.remove(id,p); }
+        if (!this.host && this.broker && !this.ready) {
+          if (data?.type==="full") return this.fail(new Problem("full"));
+          if (data?.type==="ready") {
+            this.admitted = true;
+            this.send(p,{type:"me",row:this.profile});
+            return;
+          }
+          if (!this.admitted) return this.fail(new Problem("protocol"));
+        }
         if (this.host && data?.type === "me") {
           const row = D.report(data.row);
           if (!row || (!p.row && this.members.length >= this.capacity)) return this.remove(id,p);
@@ -239,7 +321,7 @@ const PartyLink = (() => {
       if (this.closed || JSON.stringify(this.profile) === JSON.stringify(profile)) return;
       this.profile = profile;
       if (this.host) this.broadcast();
-      else this.send(this.peers.get("host"),{type:"me",row:profile});
+      else if (!this.broker || this.admitted) this.send(this.peers.get("host"),{type:"me",row:profile});
     }
     pulse() {
       const now = performance.now();
@@ -255,10 +337,10 @@ const PartyLink = (() => {
     }
     remove(id,p,drop=true) {
       if (this.closed || this.peers.get(id) !== p) return;
-      if (!this.host) return this.fail(new Problem(this.ready ? "dropped" : "timeout"));
+      if (!this.host) return this.fail(new Problem(this.ready ? "dropped" : this.broker ? "direct" : "timeout"));
       this.peers.delete(id);
       p.pc.close();
-      if (drop) signal({...this.auth,op:"drop",peer:id}).catch(() => {});
+      if (drop && !this.broker) signal({...this.auth,op:"drop",peer:id}).catch(() => {});
       if (p.row) this.broadcast();
     }
     fail(problem) {
@@ -270,6 +352,9 @@ const PartyLink = (() => {
       if (this.closed) return;
       this.closed = true;
       clearTimeout(this.timer);
+      clearTimeout(this.waitAnswer);
+      this.broker?.close();
+      for (const end of this.refusals.values()) end();
       clearInterval(this.ticker);
       for (const p of this.peers.values()) {
         if (this.host) this.send(p,{type:"closed"});
@@ -277,7 +362,7 @@ const PartyLink = (() => {
       }
       this.peers.clear();
       this.guest?.close();
-      if (this.auth) signal({...this.auth,op:"leave"}).catch(() => {});
+      if (this.auth && !this.broker) signal({...this.auth,op:"leave"}).catch(() => {});
     }
   }
 

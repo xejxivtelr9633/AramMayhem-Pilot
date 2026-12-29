@@ -163,7 +163,8 @@ def create_app(
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-            "connect-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:; "
+            "connect-src 'self' ws://127.0.0.1:* ws://localhost:* wss://0.peerjs.com/peerjs; "
+            "img-src 'self' data:; "
             "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
         )
         response.headers["Cache-Control"] = (

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import re
 import secrets
 import threading
@@ -14,7 +13,7 @@ JOIN_TTL = 38
 MAX_SDP = 8192
 MAX_BODY = 12000
 ID = re.compile(r"[a-f0-9]{16}")
-CODE = re.compile(r"[A-Z2-7]{12}(?:[A-Z2-7]{8})?")
+CODE = re.compile(r"[0-9]{6}")
 TOKEN = re.compile(r"[a-f0-9]{48}")
 
 
@@ -110,11 +109,32 @@ class PairHub:
         self.clock = clock
         self.limit = limit
         self.lock = threading.Lock()
+        self.retired: dict[str, float] = {}
+
+    def _allocate(self, now):
+        # Keep leading zeroes. The short invitation never authorizes host operations.
+        for _ in range(32):
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            if code not in self.rooms and code not in self.retired:
+                return code
+        raise PairError("busy")
+
+    def _retire(self, code, now):
+        self.rooms.pop(code, None)
+        # Prevent a recent invitation from immediately pointing to a different room.
+        if len(self.retired) >= 4096:
+            self.retired.pop(next(iter(self.retired)))
+        self.retired[code] = now + HOST_TTL
 
     def _purge(self, now):
+        while self.retired:
+            code = next(iter(self.retired))
+            if self.retired[code] > now:
+                break
+            del self.retired[code]
         for code, room in list(self.rooms.items()):
             if room.expires <= now:
-                del self.rooms[code]
+                self._retire(code, now)
             else:
                 for pid in [k for k, p in room.peers.items() if p.expires <= now]:
                     del room.peers[pid]
@@ -124,7 +144,7 @@ class PairHub:
             self._purge(self.clock())
             return len(self.rooms)
 
-    def handle(self, request, *, local_address=b""):
+    def handle(self, request):
         check_message(request)
         with self.lock:
             now = self.clock()
@@ -133,12 +153,7 @@ class PairHub:
             if op == "create":
                 if len(self.rooms) >= self.limit:
                     raise PairError("busy")
-                # LAN codes also carry the private IPv4 address, never an arbitrary URL.
-                size = 20 if local_address else 12
-                while True:
-                    code = base64.b32encode(local_address + secrets.token_bytes(9)).decode()[:size]
-                    if code not in self.rooms:
-                        break
+                code = self._allocate(now)
                 room = self.rooms[code] = Room(now + HOST_TTL, request["capacity"])
                 return {"code": code, "id": "host", "token": room.token, "capacity": room.capacity}
 
@@ -160,7 +175,7 @@ class PairHub:
                 raise PairError("expired")
             if op == "leave":
                 if owner:
-                    del self.rooms[code]
+                    self._retire(code, now)
                 else:
                     del room.peers[pid]
                 return {}

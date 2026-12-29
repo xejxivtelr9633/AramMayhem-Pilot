@@ -14,8 +14,11 @@
 }
 #party-form,#party-fields {display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
 #party-fields {padding:0;border:0;margin:0}
-#party-modes {display:grid;grid-template-columns:1fr 1fr}
-#party-modes button {padding-inline:4px}
+#party-modes,#party-network {display:grid;grid-template-columns:1fr 1fr}
+#party-modes button,#party-network button {padding-inline:4px}
+#party-network {margin-top:-6px;background:#0d1622}
+#party-network button {font-size:12px;padding-block:4px}
+#party-network button[aria-pressed=true] {background:#1b3449;color:#9ad4ff;box-shadow:none}
 #party-dialog label {display:block;margin-bottom:6px;font-weight:600;font-size:12px;color:#dce8f7}
 #party-dialog input,#party-dialog select {
   height:38px;width:100%;min-width:0;padding:0 10px;border-radius:8px;
@@ -24,11 +27,12 @@
 #party-dialog input:focus,#party-dialog select:focus {outline:none;border-color:var(--mint);box-shadow:0 0 0 2px #4ed1b21a}
 #party-host,.party-person {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(116px,1fr);gap:12px}
 #party-host>div:only-child,#party-host:has([hidden]) {grid-template-columns:1fr}
-#party-dialog #party-code {letter-spacing:.05em}
+#party-dialog #party-code {text-align:center;font-size:21px;font-weight:600;letter-spacing:.29em;padding-inline:6px 0}
+#party-dialog #party-code::placeholder {font-size:13px;font-weight:400;letter-spacing:0}
 #party-room {padding:13px;border-radius:11px;background:linear-gradient(120deg,#113131,#102030);border:1px solid #23504d}
 #party-room>div:first-child {margin-bottom:12px;color:var(--mint)}
 #party-occupancy {margin-left:auto;font-weight:600}
-#party-room #party-invite {color:#a5f6e5;font:600 14px/1.3 Consolas,monospace;letter-spacing:.05em}
+#party-room #party-invite {color:#a5f6e5;font:600 23px/1.3 Consolas,monospace;text-align:center;letter-spacing:.25em}
 #party-room .button {height:38px;color:var(--mint)}
 .party-multiplier {position:relative}
 .party-multiplier span {position:absolute;left:11px;top:8px;color:var(--mint)}
@@ -90,7 +94,7 @@
 @media(max-width:395px) {
   #party-host,.party-person {gap:7px}
   #party-room {padding:9px}
-  #party-room #party-invite {font-size:12px;letter-spacing:0;padding:0 5px}
+  #party-room #party-invite {font-size:20px;letter-spacing:.15em;padding:0 5px}
   #party-scores td:nth-child(4),#party-scores td:nth-child(3) {font-size:11px}
   #party-scores :is(td,th):last-child {font-size:10px}
   .party-adjusted {font-size:10px}

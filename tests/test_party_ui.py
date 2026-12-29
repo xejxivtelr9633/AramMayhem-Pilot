@@ -5,7 +5,6 @@ No app process, HTTP listener, game, desktop input or external rendezvous is use
 
 import asyncio
 import os
-from ipaddress import IPv4Address
 from pathlib import Path
 
 import pytest
@@ -75,14 +74,16 @@ async def make_page(context, route, errors):
     await page.expose_function("pair", route)
     await page.set_content(shell())
     await page.add_script_tag(content=INIT)
-    for script in ("party-data.js", "party-link.js", "party.js"):
+    for script in ("party-data.js", "party-direct.js", "party-link.js", "party.js"):
         await page.add_script_tag(content=read(script))
     return page
 
 
-async def host_room(page, n):
+async def host_room(page, n, *, internet=False):
     await page.evaluate("() => $('party-open').click()")
-    await page.wait_for_function("() => !!$('party-address').value")
+    if not internet:
+        await page.evaluate("() => $('party-lan').click()")
+        await page.wait_for_function("() => !!$('party-address').value")
     await page.evaluate(
         """n => {
         $('party-name').value='房主甲'; $('party-capacity').value=n;
@@ -94,12 +95,14 @@ async def host_room(page, n):
     return await page.locator("#party-invite").input_value()
 
 
-async def join(page, code, n):
+async def join(page, code, n, *, internet=False):
+    if not internet:
+        await page.evaluate("() => $('party-lan').click()")
     await page.evaluate(
         """([code,n])=>{
         $('party-open').click(); $('party-join').click();
         $('party-name').value = '玩家'+n; $('party-rate').value = '1.2';
-        $('party-code').value=code.toLowerCase(); $('party-form').requestSubmit();
+        $('party-code').value=code; $('party-form').requestSubmit();
     }""",
         [code, n],
     )
@@ -127,9 +130,7 @@ def pair_stub(hub, trace):
         if address:
             assert address == ADDRESS
         try:
-            return hub.handle(
-                message, local_address=IPv4Address(address).packed if address else b""
-            )
+            return hub.handle(message)
         except PairError as error:
             return {"error": str(error)}
 
@@ -227,7 +228,7 @@ async def test_real_data_channels_and_own_multiplier_only():
             host, guest, other = [await make_page(context, stub, errors) for _ in range(3)]
             assert not trace
             code = await host_room(host, 2)
-            assert len(code) == 24
+            assert len(code) == 6 and code.isascii() and code.isdigit()
             assert not await host.evaluate("state.vision.death_recap")
             await host.evaluate("()=>$('party-record-switch').click()")
             await host.wait_for_function("()=>state.vision.death_recap")
