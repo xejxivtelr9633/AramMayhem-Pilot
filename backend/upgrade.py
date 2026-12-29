@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 
-from backend.updates import CURRENT, EXE, RELEASES, fetch_asset, version_number
+from backend.updates import CURRENT, EXE, RELEASES, fetch_asset, newer_stable
 
 MAX_EXE = 256 * 1024 * 1024
 DOWNLOAD_TIMEOUT = 600
@@ -40,7 +40,7 @@ class Package:
 
 async def resolve(version: str, transport: httpx.AsyncBaseTransport | None = None) -> Package:
     # Never trust the UI, a cached version check, or a mirror for the expected hash.
-    if version_number(version) <= version_number(CURRENT):
+    if not newer_stable(version, CURRENT):
         raise UpgradeError("changed")
     try:
         latest, asset = await fetch_asset(transport=transport)

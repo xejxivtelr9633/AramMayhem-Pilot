@@ -17,6 +17,9 @@ SDK = STAGE / "desktop"
 WEBVIEW = "1.0.4402.50"
 WEBVIEW_DIGEST = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b"
 BUILD = tomllib.loads((ROOT / "pyproject.toml").read_bytes().decode())["project"]["version"]
+VERSION, _, PREVIEW = BUILD.partition("b")
+FILE_VERSION = f"{VERSION}.{PREVIEW or '0'}"
+PUBLIC_VERSION = f"{VERSION}-beta.{PREVIEW}" if PREVIEW else VERSION
 NAMES = ("AramMayhem-Pilot.exe", "AramMayhem-Pilot-Demo.exe")
 FILES = (
     "lib/net462/Microsoft.Web.WebView2.Core.dll",
@@ -81,8 +84,9 @@ def compile_launchers(output: Path, payload: Path | None = None) -> list[Path]:
         "using System.Reflection;\n"
         '[assembly: AssemblyTitle("海克斯大乱斗战术助手")]\n'
         '[assembly: AssemblyProduct("AramMayhem-Pilot")]\n'
-        f'[assembly: AssemblyVersion("{BUILD}.0")]\n'
-        f'[assembly: AssemblyFileVersion("{BUILD}.0")]\n'
+        f'[assembly: AssemblyVersion("{FILE_VERSION}")]\n'
+        f'[assembly: AssemblyFileVersion("{FILE_VERSION}")]\n'
+        f'[assembly: AssemblyInformationalVersion("{PUBLIC_VERSION}")]\n'
         f'internal static class BuildStamp {{ public const string ArchiveHash = "{sha}"; }}\n',
         encoding="utf-8-sig",
     )

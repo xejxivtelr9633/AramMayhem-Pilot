@@ -15,6 +15,16 @@ from backend.preferences import Preferences
 from backend.updates import API, RELEASES, UpdateChecker, fetch_release, release_version
 
 
+def test_beta_receives_the_matching_stable_but_never_a_preview_or_downgrade():
+    assert updates.newer_stable("0.16.0", "0.16.0b1")
+    assert not updates.newer_stable("0.15.2", "0.16.0b1")
+    assert not updates.newer_stable("0.16.0", "0.16.0")
+    with pytest.raises(ValueError):
+        updates.newer_stable("0.16.0b2", "0.16.0b1")
+    with pytest.raises(ValueError):
+        release_version({**release("v0.16.0-beta.1"), "prerelease": True})
+
+
 def release(tag="v1.10.0"):
     name = "AramMayhem-Pilot.exe"
     return {

@@ -772,6 +772,7 @@ class Runtime:
                 "enabled": self.settings.enable_icon_matcher,
                 "show_card_scores": self.settings.show_card_scores,
                 "auto_record": self.settings.enable_auto_record,
+                "death_recap": self.settings.enable_death_recap,
                 "record_warning": self.record_warning,
             },
             "thresholds": self.settings.thresholds.model_dump(),

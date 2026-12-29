@@ -100,6 +100,7 @@ function connect() {
   socket.onclose = () => {
     if (currentSocket !== socket) return;
     currentSocket = null;
+    document.dispatchEvent(new Event("pilot-disconnected"));
     setNotice("connection-note", "连接已中断，正在重连本地服务…");
     retryTimer = setTimeout(connect, 1300);
   };

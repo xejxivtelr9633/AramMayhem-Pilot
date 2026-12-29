@@ -196,6 +196,7 @@ python -m pytest -q --ignore=tests/test_desktop.py --ignore=tests/test_browser.p
 python -m pip install -e ".[test,vision,browser]"
 python -m pytest -q -s tests/test_data_sync.py tests/test_augment_search.py
 python -m pytest -q -s tests/test_build_engine.py
+python -m pytest -q -s tests/test_party.py tests/test_party_ui.py
 python -m pytest -q -s tests/test_collectors.py tests/test_browser.py
 python -m pytest -q -s tests/test_components.py tests/test_preferences.py tests/test_draft.py
 python -m pytest -q -s tests/test_client_actions.py tests/test_auto_picks.py

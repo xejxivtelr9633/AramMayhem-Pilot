@@ -43,6 +43,7 @@ from backend.models.schemas import (
     UpdateOptions,
     VisionOptions,
 )
+from backend.party import PartyRendezvous, interfaces
 from backend.paths import CONFIG, DATABASE, WEB
 from backend.preferences import SettingsError
 from backend.runtime import Runtime
@@ -93,6 +94,7 @@ def create_app(
 
             pilot.score_pipe = ScorePipe()
         app.state.pilot = pilot
+        app.state.party = PartyRendezvous()
         loop = asyncio.get_running_loop()
         previous = loop.get_exception_handler()
 
@@ -110,6 +112,7 @@ def create_app(
             pilot.begin()
             yield
         finally:
+            await app.state.party.close()
             await pilot.close()
             if sys.platform == "win32":
                 loop.set_exception_handler(previous)
@@ -139,6 +142,8 @@ def create_app(
             "/api/update/check",
             "/api/bench/swap",
             "/api/playstyle",
+            "/api/party/interfaces",
+            "/api/party/signal",
             "/api/vision/settings",
             "/api/vision/history/clear",
         }
@@ -268,6 +273,14 @@ def create_app(
         if request.headers.get("x-pilot-panel") != "1":
             raise HTTPException(status_code=403, detail="请使用本地面板。")
         return {"token": panel_token}
+
+    @app.post("/api/party/interfaces")
+    async def party_interfaces():
+        return {"addresses": await asyncio.to_thread(interfaces)}
+
+    @app.post("/api/party/signal")
+    async def party_signal(body: dict):
+        return await app.state.party.respond(body)
 
     async def profile_call(operation):
         try:

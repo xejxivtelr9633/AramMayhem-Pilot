@@ -26,11 +26,18 @@ jobs:
         run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component clippy --component rustfmt --no-self-update
       - name: Compile and verify without launching
         run: python tools/build_windows.py
+      - name: Verify packaged room handshake on runner loopback
+        shell: pwsh
+        run: |
+          $payload = Get-Item dist/AramMayhem-Pilot-*-Windows-x64.zip
+          python -m zipfile -e "$($payload.FullName)" .build/party-qa
+          $root = Join-Path (Get-Location) '.build/party-qa/aram-mayhem-pilot'
+          & "$root/runtime/python.exe" -B "$root/tests/check_party_wire.py"
       - name: Select public checksums
         shell: pwsh
         run: |
           $lines = Get-Content -LiteralPath dist/SHA256SUMS.txt |
-            Where-Object { $_ -match '  AramMayhem-Pilot(\.exe|-[0-9.]+-source\.zip)$' }
+            Where-Object { $_ -match '  AramMayhem-Pilot(\.exe|-[0-9.]+(b[0-9]+)?-source\.zip)$' }
           if ($lines.Count -ne 2) { throw "Expected exactly two public artifacts" }
           $lines | Set-Content -LiteralPath dist/SHA256SUMS.txt -Encoding ascii
       - name: Upload unsigned files for review

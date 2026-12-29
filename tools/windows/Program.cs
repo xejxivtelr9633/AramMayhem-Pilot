@@ -110,8 +110,10 @@ namespace AramMayhem
         private readonly ProgressBar dataProgress = new ProgressBar();
         private readonly Button folder = new Button();
         private readonly Button browser = new Button();
-        private readonly string caption = Program.Name + " v" +
-            typeof(MainWindow).Assembly.GetName().Version.ToString(3) + (Program.Demo ? "（演示版）" : "");
+        private static readonly Version VersionInfo = typeof(MainWindow).Assembly.GetName().Version;
+        private readonly string caption = Program.Name + " v" + VersionInfo.ToString(3) +
+            (VersionInfo.Revision > 0 ? " 测试版 " + VersionInfo.Revision : "") +
+            (Program.Demo ? "（演示版）" : "");
         private string address;
         private bool stopping;
         private Control panel;

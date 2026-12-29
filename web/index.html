@@ -8,12 +8,16 @@
   <link rel="icon" href="/web/mark.svg">
   <link rel="stylesheet" href="/web/tailwind.css">
   <link rel="stylesheet" href="/web/dashboard.css">
+  <link rel="stylesheet" href="/web/party.css">
   <script defer src="/web/app.js"></script>
   <script defer src="/web/coach.js"></script>
   <script defer src="/web/settings.js"></script>
   <script defer src="/web/playstyles.js"></script>
   <script defer src="/web/updates.js"></script>
   <script defer src="/web/vision.js"></script>
+  <script defer src="/web/party-data.js"></script>
+  <script defer src="/web/party-link.js"></script>
+  <script defer src="/web/party.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -41,6 +45,10 @@
             <option value="POST_GAME">模拟 · 结算</option>
           </select>
         </label>
+        <button id="party-open" class="button flex items-center justify-center gap-2" type="button"
+                aria-haspopup="dialog" aria-controls="party-dialog">
+          <span data-icon="group"></span><span id="party-badge">组队</span>
+        </button>
         <button id="sync" class="button flex items-center justify-center gap-2" type="button">
           <span data-icon="sync"></span><span id="sync-text">同步数据</span>
         </button>
@@ -84,6 +92,7 @@
       <span>累计伤害 <b id="mini-total">—</b></span>
       <small id="mini-count"></small>
     </div>
+    <div id="mini-party" aria-label="组队折算累计伤害" hidden></div>
     <div id="mini-offers"></div>
     <div id="mini-picks"></div>
     <section id="mini-item" aria-label="推荐出装">
@@ -120,6 +129,26 @@
           </div>
         </div>
       </div>
+    </section>
+    <section id="party-board" aria-label="组队伤害" hidden>
+      <div class="party-line">
+        <button id="party-toggle" type="button" aria-controls="party-scores" aria-expanded="true">
+          <span data-icon="group"></span>组队伤害 <span id="party-count"></span>
+        </button>
+        <span class="party-adjusted">已按个人系数折算</span>
+        <button id="party-manage" type="button" aria-haspopup="dialog">管理房间</button>
+      </div>
+      <div id="party-scores">
+        <table aria-label="房间成员的折算伤害">
+          <thead><tr><th>成员</th><th>系数</th><th>本次</th><th>累计</th><th>已记录</th></tr></thead>
+          <tbody id="party-rows"></tbody>
+        </table>
+        <div class="party-line party-detail">
+          <span id="party-hint"></span>
+          <button type="button" id="party-setup">伤害设置</button>
+        </div>
+      </div>
+      <p role="status" id="party-warning" hidden></p>
     </section>
     <section id="style-panel" aria-label="本局流派" hidden>
       <div class="style-line">
@@ -230,6 +259,67 @@
       </details>
     </div>
   </main>
+  <dialog class="panel modal" id="party-dialog" aria-labelledby="party-heading">
+    <div class="party-line">
+      <h2 id="party-heading"><span data-icon="group"></span>组队伤害</h2>
+      <span class="party-tag">点对点 · 测试版</span>
+      <button type="button" id="party-close" data-icon="cross" aria-label="关闭组队面板"></button>
+    </div>
+    <form id="party-form" autocomplete="off" novalidate>
+      <fieldset id="party-fields">
+        <div id="party-modes" class="segments" role="group" aria-label="组队方式">
+          <button type="button" id="party-create" aria-pressed="true">创建房间</button>
+          <button type="button" id="party-join" aria-pressed="false">加入房间</button>
+        </div>
+        <div id="party-room" hidden>
+          <div class="party-line"><b id="party-role"></b><span id="party-occupancy"></span></div>
+          <label for="party-invite">组队码</label>
+          <div class="party-line">
+            <input readonly id="party-invite" aria-label="本房组队码" spellcheck="false">
+            <button class="button" type="button" id="party-copy">复制</button>
+          </div>
+        </div>
+        <div id="party-connect" hidden>
+          <label for="party-code">组队码</label>
+          <input id="party-code" placeholder="粘贴房主发来的组队码" maxlength="48" spellcheck="false">
+        </div>
+        <div id="party-host">
+          <div id="party-adapter">
+            <label for="party-address">房主的局域网地址</label>
+            <select id="party-address"></select>
+          </div>
+          <div>
+            <label for="party-capacity">人数上限（含房主）</label>
+            <select id="party-capacity"></select>
+          </div>
+        </div>
+        <div class="party-person">
+          <div>
+            <label for="party-name">我的昵称</label>
+            <input id="party-name" maxlength="12" spellcheck="false" placeholder="最多 12 个字">
+          </div>
+          <div>
+            <label for="party-rate">我的伤害系数</label>
+            <div class="party-multiplier"><span>×</span>
+              <input id="party-rate" inputmode="decimal" value="1.00" maxlength="5" aria-describedby="party-preview">
+            </div>
+          </div>
+        </div>
+        <p id="party-preview"></p>
+      </fieldset>
+      <div class="party-consent">
+        <div class="party-line"><b id="party-record"></b>
+          <button type="button" id="party-record-switch">开启记录</button></div>
+        <p>每人需单独开启。阵亡时用 Windows 识别左上角回放，只累计读到的本人输出。</p>
+      </div>
+      <p class="party-privacy" id="party-privacy">仅限可信局域网。房主与成员直连，同步昵称、系数、折算伤害和记录状态。组队码含房主内网地址，请勿公开。</p>
+      <p id="party-result" role="status" hidden></p>
+      <div class="party-line party-actions">
+        <button class="button" id="party-leave" type="button" hidden>退出房间</button>
+        <button class="button" id="party-submit" type="submit">创建房间</button>
+      </div>
+    </form>
+  </dialog>
   <dialog class="panel modal settings-modal" id="coach-settings" aria-labelledby="settings-title">
     <div class="flex items-center justify-between">
       <h2 id="settings-title"><span data-icon="settings"></span>助手设置</h2>
@@ -441,7 +531,7 @@
     <span>统计由 <a href="https://github.com/czgreat/aramhex-data" target="_blank" rel="noopener noreferrer">czgreat/aramhex-data</a> 提供，已筛选、归一并合并 · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">署名－非商业性使用 4.0</a> · <a href="https://www.communitydragon.org/" target="_blank" rel="noopener noreferrer">CommunityDragon</a></span>
     <button type="button" id="profile-folder" hidden>打开配置目录</button>
     <span id="freshness"></span>
-    <span class="legal">本项目独立开发，未经拳头游戏或腾讯认可，不代表其观点。相关游戏内容与商标归各权利人所有。<a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">代码许可 MITNC-1.1</a> · <a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/THIRD_PARTY.md" target="_blank" rel="noopener noreferrer">第三方授权</a> · <a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">隐私说明</a></span>
+    <span class="legal">本项目独立开发，未经拳头游戏或腾讯认可，不代表其观点。相关游戏内容与商标归各权利人所有。<a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">代码许可 MITNC-1.1</a> · <a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/main/THIRD_PARTY.md" target="_blank" rel="noopener noreferrer">第三方授权</a> · <a href="https://github.com/xejxivtelr9633/AramMayhem-Pilot/blob/v0.16.0-beta.1/PRIVACY.md" target="_blank" rel="noopener noreferrer">隐私说明</a></span>
   </footer>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>

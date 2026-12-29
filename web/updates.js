@@ -40,7 +40,7 @@
       newer ? "发现助手新版本 v" + u.latest : "";
     if ($("update-summary").textContent !== summary) $("update-summary").textContent = summary;
 
-    $("update-current").textContent = "v" + u.current;
+    $("update-current").textContent = "v" + u.current.replace(/b(\d+)$/, " 测试版 $1");
     $("update-latest").textContent = valid && !demo ? "v" + u.latest : "—";
     $("update-latest").dataset.new = String(Boolean(newer));
     if (pending !== "settings") toggle.checked = !demo && u.enabled;
@@ -108,7 +108,8 @@
         "。请在发布页下载并核对文件，退出助手后替换原 EXE。");
     } else if (valid) {
       kind = "success";
-      message = u.latest === u.current ? "已是最新正式版。" : "当前版本高于最新正式版。";
+      message = /b\d+$/.test(u.current) ? "正在使用测试版。自动更新只检查正式版。" :
+        u.latest === u.current ? "已是最新正式版。" : "当前版本高于最新正式版。";
     } else message = u.enabled ? "尚未检查，助手将在后台查询。" : "已关闭自动检查，仍可手动检查。";
     if (status.textContent !== message) status.textContent = message;
     status.dataset.kind = kind;

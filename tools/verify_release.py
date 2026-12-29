@@ -124,7 +124,12 @@ def main():
     for launcher in windows_host.NAMES:
         exe = (dist / launcher).read_bytes()
         require(exe.startswith(b"MZ") and payload in exe, "EXE 的内嵌包与已核对的包不同")
-        for marker in ("AramMayhem-Pilot", version + ".0", hashlib.sha256(payload).hexdigest()):
+        for marker in (
+            "AramMayhem-Pilot",
+            windows_host.FILE_VERSION,
+            windows_host.PUBLIC_VERSION,
+            hashlib.sha256(payload).hexdigest(),
+        ):
             require(marker.encode("utf-16le") in exe, "缺少程序标识、版本或内嵌摘要")
     print("源码、运行时许可、资源边界、EXE 内嵌包与 SHA-256 校验通过。")
 

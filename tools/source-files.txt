@@ -32,6 +32,8 @@ backend/engine/threats.py
 backend/main.py
 backend/models/__init__.py
 backend/models/schemas.py
+backend/party.py
+backend/party_hub.py
 backend/paths.py
 backend/preferences.py
 backend/prepare_data.py
@@ -70,6 +72,7 @@ rust/engine/src/lib.rs
 rust/engine/src/port.rs
 start.cmd
 tests/__init__.py
+tests/check_party_wire.py
 tests/conftest.py
 tests/fixtures/build_cases.json
 tests/fixtures/mock_champ_select.json
@@ -92,6 +95,8 @@ tests/test_draft.py
 tests/test_equipped_grid.py
 tests/test_four_card_clearance.py
 tests/test_hover_review.py
+tests/test_party.py
+tests/test_party_ui.py
 tests/test_playstyles.py
 tests/test_preferences.py
 tests/test_prepare_data.py
@@ -140,6 +145,10 @@ web/coach.js
 web/dashboard.css
 web/index.html
 web/mark.svg
+web/party-data.js
+web/party-link.js
+web/party.css
+web/party.js
 web/playstyles.js
 web/settings.js
 web/tailwind.css

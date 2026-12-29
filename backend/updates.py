@@ -35,6 +35,15 @@ def version_number(value: str) -> tuple[int, ...]:
     return tuple(map(int, value.split(".")))
 
 
+def newer_stable(latest: str, installed: str) -> bool:
+    """Only the local build can be a preview. Download targets stay numeric and stable."""
+    if latest == installed:
+        return False
+    base, _, beta = installed.partition("b")
+    target, current = version_number(latest), version_number(base)
+    return target > current or (target == current and beta.isdecimal())
+
+
 def release_asset(data: object) -> tuple[str, dict]:
     if (
         not isinstance(data, dict)
@@ -145,11 +154,7 @@ class UpdateChecker:
             "checked_at": self.cache.checked_at,
             "checking": self._task is not None,
             "failed": self.cache.failed,
-            "available": bool(
-                latest
-                and not self.cache.failed
-                and version_number(latest) > version_number(CURRENT)
-            ),
+            "available": bool(latest and not self.cache.failed and newer_stable(latest, CURRENT)),
         }
 
     def start(self):
